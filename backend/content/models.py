@@ -154,6 +154,34 @@ class NewsUpdate(OrderedContent):
         return self.title
 
 
+class NewsPhoto(OrderedContent):
+    """A picture in a news story's gallery (up to 10 per story)."""
+
+    news = models.ForeignKey(
+        NewsUpdate,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    image = FilerImageField(
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="news_photo_images",
+    )
+    caption = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional caption shown with the picture.",
+    )
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "news photo"
+        verbose_name_plural = "news photos"
+
+    def __str__(self):
+        return self.caption or f"Photo for {self.news.title}"
+
+
 class ImpactUpdate(OrderedContent):
     """An impact story shown on the website."""
 
@@ -425,6 +453,34 @@ class CommunityPost(OrderedContent):
 
     def __str__(self):
         return f"{self.get_kind_display()}: {self.title}"
+
+
+class CommunityPostPhoto(OrderedContent):
+    """A gallery picture for a community post (up to 10 per post)."""
+
+    post = models.ForeignKey(
+        CommunityPost,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    image = FilerImageField(
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="community_post_photo_images",
+    )
+    caption = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional caption shown with the picture.",
+    )
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "community post photo"
+        verbose_name_plural = "community post photos"
+
+    def __str__(self):
+        return self.caption or f"Photo for {self.post.title}"
 
 
 class CommunityStream(models.Model):

@@ -9,6 +9,7 @@ their searches run against the GIN/trigram indexes on the model.
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
+from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import path, reverse
@@ -21,10 +22,12 @@ from content.models import (
     Article,
     Category,
     CommunityPost,
+    CommunityPostPhoto,
     CommunityStream,
     FaqCategory,
     FaqItem,
     ImpactUpdate,
+    NewsPhoto,
     NewsUpdate,
     Page,
     PageSection,
@@ -125,6 +128,32 @@ class StaffMemberAdmin(ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin):
     ordering = ("order", "name")
 
 
+class MaxTenInlineFormSet(BaseInlineFormSet):
+    """Enforce the ten-picture cap on galleries on the server, not just in JS."""
+
+    validate_max = True
+
+
+class NewsPhotoInline(admin.StackedInline):
+    model = NewsPhoto
+    formset = MaxTenInlineFormSet
+    extra = 1
+    max_num = 10
+    fields = ("image", "caption", "order")
+    verbose_name = "news photo"
+    verbose_name_plural = "news photos (up to 10)"
+
+
+class CommunityPostPhotoInline(admin.StackedInline):
+    model = CommunityPostPhoto
+    formset = MaxTenInlineFormSet
+    extra = 1
+    max_num = 10
+    fields = ("image", "caption", "order")
+    verbose_name = "gallery photo"
+    verbose_name_plural = "gallery photos (up to 10)"
+
+
 @admin.register(NewsUpdate)
 class NewsUpdateAdmin(
     ImageReplaceHelpMixin, EditLinkMixin, ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin
@@ -148,6 +177,7 @@ class NewsUpdateAdmin(
     readonly_fields = ("created_at",)
     date_hierarchy = "published_at"
     save_on_top = True
+    inlines = (NewsPhotoInline,)
     fieldsets = (
         (
             "News story",
@@ -319,6 +349,7 @@ class CommunityPostAdmin(
     ordering = ("kind", "-is_featured", "-published_at", "order")
     show_full_result_count = False
     save_on_top = True
+    inlines = (CommunityPostPhotoInline,)
     fieldsets = (
         (
             "Post type",

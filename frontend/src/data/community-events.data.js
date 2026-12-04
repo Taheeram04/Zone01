@@ -56,7 +56,7 @@ export const INITIAL_EVENTS_DATA = [
     venue: 'Zone01 Kisumu Campus',
     image: impactImg,
     registerUrl: '/community/events',
-    isPast: false,
+    isPast: true,
     next: false,
     tone: 'b',
   },

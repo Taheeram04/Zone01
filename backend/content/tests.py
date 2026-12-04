@@ -15,6 +15,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from filer.models import File
+from filer.models import Image as FilerImage
 
 from content.admin import PiscineDateAdmin
 from content.forms import PiscineDateBulkAddForm
@@ -22,8 +23,10 @@ from content.models import (
     Article,
     Category,
     CommunityPost,
+    CommunityPostPhoto,
     CommunityStream,
     ImpactUpdate,
+    NewsPhoto,
     NewsUpdate,
     Page,
     PageSection,
@@ -640,6 +643,66 @@ class CommunityApiTests(TestCase):
         streams = response.json()["streams"]
         event = next(stream for stream in streams if stream["kind"] == "event")
         self.assertFalse(event["is_active"])
+
+
+class GalleryApiTests(TestCase):
+    PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
+    )
+
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        override = override_settings(MEDIA_ROOT=self.media_dir)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+
+    def _image(self, name):
+        return FilerImage.objects.create(
+            file=ContentFile(self.PNG, name=name),
+            original_filename=name,
+        )
+
+    def test_news_list_exposes_ordered_gallery(self):
+        news = NewsUpdate.objects.create(title="Gallery news")
+        NewsPhoto.objects.create(
+            news=news,
+            image=self._image("second.png"),
+            caption="Second",
+            order=2,
+        )
+        NewsPhoto.objects.create(
+            news=news,
+            image=self._image("first.png"),
+            caption="First",
+            order=1,
+        )
+
+        response = self.client.get(reverse("content_api:news-list"))
+
+        self.assertEqual(response.status_code, 200)
+        gallery = response.json()["results"][0]["gallery"]
+        self.assertEqual([photo["caption"] for photo in gallery], ["First", "Second"])
+        self.assertTrue(all(photo["image"] for photo in gallery))
+
+    def test_community_post_exposes_gallery(self):
+        post = CommunityPost.objects.create(
+            kind=CommunityPost.Kind.NEWS,
+            title="Gallery post",
+            slug="gallery-post",
+        )
+        CommunityPostPhoto.objects.create(
+            post=post,
+            image=self._image("gallery.png"),
+            caption="Community photo",
+        )
+
+        response = self.client.get(reverse("content_api:community-list"))
+
+        self.assertEqual(response.status_code, 200)
+        gallery = response.json()["results"]["news"][0]["gallery"]
+        self.assertEqual(gallery[0]["caption"], "Community photo")
+        self.assertTrue(gallery[0]["image"])
 
 
 class CommunityUploadTests(TestCase):

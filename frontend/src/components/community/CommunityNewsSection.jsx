@@ -3,10 +3,14 @@ import { Link } from 'react-router-dom';
 import { Container } from '../layout.jsx';
 import CommunitySectionHeader from './CommunitySectionHeader.jsx';
 import CommunityImagePlaceholder from './CommunityImagePlaceholder.jsx';
+import NewsPhotoStack from './NewsPhotoStack.jsx';
 import { INITIAL_NEWS_DATA } from '../../data/community-news.data.js';
+import {
+  fetchCommunityGroups,
+  fetchNewsUpdates,
+  mapNewsPosts,
+} from '../../lib/community-content.js';
 import '../../styles/community.css';
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 /**
  * Community News Section
@@ -28,47 +32,18 @@ export default function CommunityNewsSection() {
 
     const fetchNews = async () => {
       try {
-        const [communityRes, newsRes] = await Promise.all([
-          fetch(`${API_BASE}/api/community/`, {
-            signal: controller.signal,
-            cache: 'no-store',
-          }).catch(() => null),
-          fetch(`${API_BASE}/api/news/`, {
-            signal: controller.signal,
-            cache: 'no-store',
-          }).catch(() => null),
+        const [communityGroups, newsUpdates] = await Promise.all([
+          fetchCommunityGroups(controller.signal).catch(() => null),
+          fetchNewsUpdates(controller.signal).catch(() => null),
         ]);
 
-        const communityPayload = communityRes?.ok ? await communityRes.json() : null;
-        const newsPayload = newsRes?.ok ? await newsRes.json() : null;
-
-        const communityPosts = Array.isArray(communityPayload?.news)
-          ? communityPayload.news
-          : Array.isArray(communityPayload?.results?.news)
-            ? communityPayload.results.news
-            : [];
-
-        const newsUpdates = Array.isArray(newsPayload?.results)
-          ? newsPayload.results
-          : Array.isArray(newsPayload)
-            ? newsPayload
-            : [];
-
-        const combined = [...communityPosts, ...newsUpdates];
+        const combined = [
+          ...(communityGroups?.news || []),
+          ...(newsUpdates || []),
+        ];
 
         if (combined.length > 0 && !controller.signal.aborted) {
-          // Map fetched items onto our expected shape
-          const mapped = combined.map((p, idx) => ({
-            id: p.id || `fetched-${idx}`,
-            slug: p.slug || `news-${idx}`,
-            title: p.title || INITIAL_NEWS_DATA[0].title,
-            excerpt: p.summary || p.information || p.body || INITIAL_NEWS_DATA[0].excerpt,
-            category: p.category || (p.kind ? p.kind.toUpperCase() : 'News'),
-            date: p.published_at ? new Date(p.published_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '[DD Mon YYYY]',
-            image: p.image || null,
-            pinned: Boolean(p.is_featured),
-            tone: idx === 0 ? 'c' : idx % 3 === 0 ? 'b' : idx % 2 === 0 ? 'd' : 'a',
-          }));
+          const mapped = mapNewsPosts(combined, INITIAL_NEWS_DATA);
 
           // Ensure our primary LakeHub story remains featured if no pinned CMS post exists
           const hasPinned = mapped.some((m) => m.pinned);
@@ -128,28 +103,26 @@ export default function CommunityNewsSection() {
         <Container>
           <div className="w-full">
             <CommunitySectionHeader
-              step="01 — News"
               titleLead="Latest from"
               titleAccent="the Zone"
             />
 
             <div className="flex flex-col lg:flex-row items-start gap-8 lg:gap-8 xl:gap-10 w-full">
               {/* Featured Story (Left Column - Highlight Card) */}
-              <Link
-                to="/community/news"
-                className="community-lift community-rise flex min-w-0 flex-col gap-5 sm:gap-6 w-full lg:w-[480px] xl:w-[520px] shrink-0"
+              <div
+                className="community-rise flex min-w-0 flex-col gap-5 sm:gap-6 w-full lg:w-[480px] xl:w-[520px] shrink-0"
                 style={{ animationDelay: '0.15s' }}
               >
                 <div className="community-thumb relative aspect-[5/4] max-h-[420px] w-full overflow-hidden rounded-2xl sm:rounded-[28px]">
-                  <CommunityImagePlaceholder
-                    src={featured.image}
+                  <NewsPhotoStack
+                    photos={featured.gallery}
+                    fallbackImage={featured.image}
                     alt={featured.title}
                     tone={featured.tone || 'c'}
                     label="Featured image 5:4"
-                    className="community-zoom"
                   />
                   {/* Floating hollow orbs (shown on fallback placeholders) */}
-                  {!featured.image && (
+                  {!featured.image && !(featured.gallery?.length > 0) && (
                     <>
                       <i
                         className="community-orb"
@@ -176,19 +149,24 @@ export default function CommunityNewsSection() {
                     {featured.category} &nbsp;/&nbsp; {featured.date}
                   </span>
 
-                  <h3 className="community-ttl font-sans text-[clamp(20px,2.2vw,28px)] font-extrabold uppercase leading-snug tracking-tight text-black">
-                    {featured.title}
-                  </h3>
+                  <Link to="/community/news" className="block">
+                    <h3 className="community-ttl font-sans text-[clamp(20px,2.2vw,28px)] font-extrabold uppercase leading-snug tracking-tight text-black">
+                      {featured.title}
+                    </h3>
+                  </Link>
 
                   <p className="line-clamp-3 font-mono text-sm leading-relaxed text-[var(--community-muted)]">
                     {featured.excerpt}
                   </p>
 
-                  <span className="community-ulink self-start text-xs font-semibold uppercase tracking-wider text-[var(--community-blue)]">
+                  <Link
+                    to="/community/news"
+                    className="community-ulink self-start text-xs font-semibold uppercase tracking-wider text-[var(--community-blue)]"
+                  >
                     Read the story
-                  </span>
+                  </Link>
                 </div>
-              </Link>
+              </div>
 
               {/* List Rows 02 to 05 (Right Column - Side Cards) */}
               <div className="flex min-w-0 flex-1 flex-col border-t border-[var(--community-line)] w-full">

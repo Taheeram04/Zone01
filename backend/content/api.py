@@ -71,11 +71,26 @@ def serialize_staff(request, member):
     }
 
 
+def _serialize_gallery(request, photos):
+    """Serialise a related photo manager into the card gallery shape."""
+    return [
+        {
+            "id": photo.id,
+            "image": _media_url(request, photo.image),
+            "caption": photo.caption,
+            "order": photo.order,
+        }
+        for photo in photos
+        if photo.image
+    ]
+
+
 def serialize_news(request, item):
     return {
         "id": item.id,
         "title": item.title,
         "image": _media_url(request, item.image),
+        "gallery": _serialize_gallery(request, item.photos.all()),
         "information": item.information,
         "published_at": item.published_at.isoformat() if item.published_at else None,
         "is_featured": item.is_featured,
@@ -152,6 +167,7 @@ def serialize_community_post(request, post):
         "summary": post.summary,
         "body": post.body,
         "image": _media_url(request, post.cover_image),
+        "gallery": _serialize_gallery(request, post.photos.all()),
         "video_url": post.video_url or None,
         "external_url": post.external_url or None,
         "platform": post.platform,
@@ -169,7 +185,7 @@ def _grouped_community_posts(request):
     a stable set of tabs/sections without a second lookup.
     """
     grouped = {kind: [] for kind, _ in CommunityPost.Kind.choices}
-    posts = CommunityPost.objects.filter(is_published=True)
+    posts = CommunityPost.objects.filter(is_published=True).prefetch_related("photos")
     for post in posts:
         grouped[post.kind].append(serialize_community_post(request, post))
     return grouped
@@ -302,7 +318,7 @@ def staff_list(request):
 
 @require_GET
 def news_list(request):
-    news = NewsUpdate.objects.filter(is_published=True)
+    news = NewsUpdate.objects.filter(is_published=True).prefetch_related("photos")
     return JsonResponse({"results": [serialize_news(request, n) for n in news]})
 
 
@@ -375,7 +391,8 @@ def content_index(request):
             "partners": [serialize_partner(request, p) for p in Partner.objects.all()],
             "staff": [serialize_staff(request, s) for s in StaffMember.objects.all()],
             "news": [
-                serialize_news(request, n) for n in NewsUpdate.objects.filter(is_published=True)
+                serialize_news(request, n)
+                for n in NewsUpdate.objects.filter(is_published=True).prefetch_related("photos")
             ],
             "impact": [
                 serialize_impact(request, i) for i in ImpactUpdate.objects.filter(is_published=True)
