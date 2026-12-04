@@ -395,6 +395,29 @@ class CommunityPost(OrderedContent):
         blank=True,
         help_text="One-line teaser shown on the collapsed row and cards.",
     )
+    category = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text=(
+            "Optional card label: news category, event type, blog category, "
+            "or podcast series."
+        ),
+    )
+    author_name = models.CharField(
+        max_length=120,
+        blank=True,
+        help_text="Optional author or host name shown on blog and podcast cards.",
+    )
+    read_minutes = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Optional reading time for blog cards, in minutes.",
+    )
+    location = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional venue or address shown on event cards.",
+    )
     body = HTMLField(
         blank=True,
         configuration="COMMUNITY_POST_EDITOR",

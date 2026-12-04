@@ -599,6 +599,26 @@ class CommunityApiTests(TestCase):
         self.assertEqual(event["platform"], "instagram")
         self.assertIsNotNone(event["event_date"])
 
+    def test_community_post_exposes_card_fields(self):
+        CommunityPost.objects.create(
+            kind=CommunityPost.Kind.EVENT,
+            title="Open day",
+            slug="open-day-fields",
+            category="Open day",
+            author_name="Host name",
+            read_minutes=4,
+            location="Zone01 Kisumu Campus",
+        )
+
+        response = self.client.get(reverse("content_api:community-list"))
+
+        self.assertEqual(response.status_code, 200)
+        event = response.json()["results"]["event"][0]
+        self.assertEqual(event["category"], "Open day")
+        self.assertEqual(event["author_name"], "Host name")
+        self.assertEqual(event["read_minutes"], 4)
+        self.assertEqual(event["location"], "Zone01 Kisumu Campus")
+
     def test_content_index_includes_community(self):
         CommunityPost.objects.create(kind=CommunityPost.Kind.BLOG, title="A post", slug="a-post")
 

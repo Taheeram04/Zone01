@@ -375,6 +375,17 @@ class CommunityPostAdmin(
             },
         ),
         (
+            "Card details",
+            {
+                "fields": ("category", "author_name", "read_minutes", "location"),
+                "description": (
+                    "Optional labels used by the frontend cards: category or "
+                    "event type, author/host, blog reading time and event venue. "
+                    "Leave a field blank to keep the design fallback."
+                ),
+            },
+        ),
+        (
             "Story",
             {
                 "fields": ("body",),
