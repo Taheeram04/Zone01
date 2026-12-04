@@ -147,7 +147,7 @@ export function mapEventPosts(posts, fallback = []) {
       startDate,
       time: post.time || formatEventTime(date) || base.time,
       venue: post.location || post.venue || base.venue || 'Zone01 Kisumu Campus',
-      image: post.image || null,
+      image: post.image || base.image || null,
       gallery: normaliseGallery(post.gallery, post.image || null),
       registerUrl: post.external_url || '/community/events',
       isPast: date ? date.getTime() < Date.now() : Boolean(base.isPast),

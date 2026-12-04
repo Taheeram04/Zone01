@@ -399,8 +399,7 @@ class CommunityPost(OrderedContent):
         max_length=80,
         blank=True,
         help_text=(
-            "Optional card label: news category, event type, blog category, "
-            "or podcast series."
+            "Optional card label: news category, event type, blog category, or podcast series."
         ),
     )
     author_name = models.CharField(
@@ -478,8 +477,29 @@ class CommunityPost(OrderedContent):
         return f"{self.get_kind_display()}: {self.title}"
 
 
+class _KindManager(models.Manager):
+    kind = None
+
+    def get_queryset(self):
+        return super().get_queryset().filter(kind=self.kind)
+
+
+class CommunityEventManager(_KindManager):
+    kind = CommunityPost.Kind.EVENT
+
+
+class CommunityBlogManager(_KindManager):
+    kind = CommunityPost.Kind.BLOG
+
+
+class CommunityPodcastManager(_KindManager):
+    kind = CommunityPost.Kind.PODCAST
+
+
 class CommunityEvent(CommunityPost):
     """Admin proxy so events get their own menu entry and filtered list."""
+
+    objects = CommunityEventManager()
 
     class Meta:
         proxy = True
@@ -494,6 +514,8 @@ class CommunityEvent(CommunityPost):
 class CommunityBlog(CommunityPost):
     """Admin proxy so blog posts get their own menu entry and filtered list."""
 
+    objects = CommunityBlogManager()
+
     class Meta:
         proxy = True
         verbose_name = "blog post"
@@ -506,6 +528,8 @@ class CommunityBlog(CommunityPost):
 
 class CommunityPodcast(CommunityPost):
     """Admin proxy so podcast episodes get their own menu entry and list."""
+
+    objects = CommunityPodcastManager()
 
     class Meta:
         proxy = True

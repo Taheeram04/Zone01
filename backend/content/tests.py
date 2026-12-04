@@ -3,6 +3,7 @@ import datetime
 import shutil
 import tempfile
 from datetime import timedelta
+from io import StringIO
 
 from cms.utils.permissions import set_current_user
 from django.contrib import admin
@@ -10,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -891,6 +893,33 @@ class CommunityKindAdminTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertNotContains(response, 'name="kind"')
             self.assertContains(response, "photos (up to 10)")
+
+
+class SeedCommunityContentTests(TestCase):
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media_dir)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+
+    def test_seed_is_idempotent(self):
+        call_command("seed_community_content", stdout=StringIO())
+        first = (
+            CommunityEvent.objects.count(),
+            CommunityBlog.objects.count(),
+            CommunityPodcast.objects.count(),
+        )
+
+        call_command("seed_community_content", stdout=StringIO())
+        second = (
+            CommunityEvent.objects.count(),
+            CommunityBlog.objects.count(),
+            CommunityPodcast.objects.count(),
+        )
+
+        self.assertEqual(first, (5, 3, 2))
+        self.assertEqual(first, second)
 
 
 class CategoryModelTests(TestCase):
