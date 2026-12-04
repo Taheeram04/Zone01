@@ -4,9 +4,11 @@ import { Container } from '../layout.jsx';
 import CommunitySectionHeader from './CommunitySectionHeader.jsx';
 import CommunityImagePlaceholder from './CommunityImagePlaceholder.jsx';
 import { INITIAL_BLOGS_DATA } from '../../data/community-blogs.data.js';
+import {
+  fetchCommunityGroups,
+  mapBlogPosts,
+} from '../../lib/community-content.js';
 import '../../styles/community.css';
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 /**
  * Community Blogs Section
@@ -28,36 +30,11 @@ export default function CommunityBlogsSection() {
 
     const fetchBlogs = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/community/`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        });
-        if (!res.ok) return;
-        const payload = await res.json();
-        const blogPosts = Array.isArray(payload?.blog)
-          ? payload.blog
-          : Array.isArray(payload?.results?.blog)
-            ? payload.results.blog
-            : [];
+        const groups = await fetchCommunityGroups(controller.signal);
+        const blogPosts = groups.blogs;
 
         if (blogPosts.length > 0 && !controller.signal.aborted) {
-          const mapped = blogPosts.slice(0, 3).map((post, idx) => ({
-            id: post.id || `fetched-blog-${idx}`,
-            slug: post.slug || `blog-${idx}`,
-            title: post.title || INITIAL_BLOGS_DATA[idx + 1]?.title || 'Blog title placeholder that can run to three lines',
-            excerpt: post.summary || post.body || INITIAL_BLOGS_DATA[idx + 1]?.excerpt || 'A short excerpt placeholder that gives readers a reason to open the article.',
-            category: post.category || (idx === 0 ? 'Tutorial' : idx === 1 ? 'Career' : 'Community'),
-            author: {
-              name: post.author_name || '[Author name]',
-              avatar: post.author_avatar || null,
-            },
-            readMinutes: post.read_minutes || '[0]',
-            date: post.published_at ? new Date(post.published_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '[DD Mon YYYY]',
-            cover: post.image || INITIAL_BLOGS_DATA[idx + 1]?.cover || null,
-            tone: idx === 0 ? 'a' : idx === 1 ? 'c' : 'b',
-          }));
-
-          setBlogs(mapped);
+          setBlogs(mapBlogPosts(blogPosts, INITIAL_BLOGS_DATA).slice(0, 3));
         }
       } catch {
         // Fall back to initial blogs
@@ -112,7 +89,6 @@ export default function CommunityBlogsSection() {
       <Container className="relative z-10">
         <div className="w-full">
           <CommunitySectionHeader
-            step="03 — Blogs"
             titleLead="Stories from"
             titleAccent="the builders"
             dark

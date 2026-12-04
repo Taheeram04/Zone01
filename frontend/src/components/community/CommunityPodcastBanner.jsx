@@ -1,7 +1,12 @@
+import { useEffect, useState } from 'react';
 import { Container } from '../layout.jsx';
 import CommunitySectionHeader from './CommunitySectionHeader.jsx';
 import podcastCover from '../../assets/Podcast.webp';
 import podcastPlaceholder from '../../assets/placeholders/podcast-placeholder.svg';
+import {
+  fetchCommunityGroups,
+  mapPodcastPosts,
+} from '../../lib/community-content.js';
 import '../../styles/community.css';
 
 const PODCAST_PLAYLIST_URL =
@@ -48,6 +53,27 @@ const PODCAST_CARDS = [
  * artwork container with badge, episode metadata, and pill CTA buttons.
  */
 export default function CommunityPodcastBanner() {
+  const [cards, setCards] = useState(PODCAST_CARDS);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadPodcasts = async () => {
+      try {
+        const groups = await fetchCommunityGroups(controller.signal);
+        if (controller.signal.aborted || groups.podcasts.length === 0) return;
+
+        const mapped = mapPodcastPosts(groups.podcasts, PODCAST_CARDS);
+        if (mapped.length > 0) setCards(mapped);
+      } catch {
+        // Keep the built-in episodes if the CMS is unavailable.
+      }
+    };
+
+    loadPodcasts();
+    return () => controller.abort();
+  }, []);
+
   return (
     <section
       id="community-podcasts"
@@ -57,13 +83,12 @@ export default function CommunityPodcastBanner() {
       <Container>
         <div className="w-full">
           <CommunitySectionHeader
-            step="04 — Podcasts"
             titleLead="Voices from"
             titleAccent="the Zone"
           />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
-            {PODCAST_CARDS.map((card) => (
+            {cards.map((card) => (
               <div
                 key={card.id}
                 className="group relative flex min-h-[500px] flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#06182E] shadow-[0_25px_60px_-24px_rgba(9,44,62,0.6)] transition-transform duration-300 hover:-translate-y-1 sm:min-h-[520px] sm:rounded-[32px]"

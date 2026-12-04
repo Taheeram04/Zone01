@@ -154,6 +154,34 @@ class NewsUpdate(OrderedContent):
         return self.title
 
 
+class NewsPhoto(OrderedContent):
+    """A picture in a news story's gallery (up to 10 per story)."""
+
+    news = models.ForeignKey(
+        NewsUpdate,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    image = FilerImageField(
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="news_photo_images",
+    )
+    caption = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional caption shown with the picture.",
+    )
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "news photo"
+        verbose_name_plural = "news photos"
+
+    def __str__(self):
+        return self.caption or f"Photo for {self.news.title}"
+
+
 class ImpactUpdate(OrderedContent):
     """An impact story shown on the website."""
 
@@ -367,6 +395,28 @@ class CommunityPost(OrderedContent):
         blank=True,
         help_text="One-line teaser shown on the collapsed row and cards.",
     )
+    category = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text=(
+            "Optional card label: news category, event type, blog category, or podcast series."
+        ),
+    )
+    author_name = models.CharField(
+        max_length=120,
+        blank=True,
+        help_text="Optional author or host name shown on blog and podcast cards.",
+    )
+    read_minutes = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Optional reading time for blog cards, in minutes.",
+    )
+    location = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional venue or address shown on event cards.",
+    )
     body = HTMLField(
         blank=True,
         configuration="COMMUNITY_POST_EDITOR",
@@ -425,6 +475,98 @@ class CommunityPost(OrderedContent):
 
     def __str__(self):
         return f"{self.get_kind_display()}: {self.title}"
+
+
+class _KindManager(models.Manager):
+    kind = None
+
+    def get_queryset(self):
+        return super().get_queryset().filter(kind=self.kind)
+
+
+class CommunityEventManager(_KindManager):
+    kind = CommunityPost.Kind.EVENT
+
+
+class CommunityBlogManager(_KindManager):
+    kind = CommunityPost.Kind.BLOG
+
+
+class CommunityPodcastManager(_KindManager):
+    kind = CommunityPost.Kind.PODCAST
+
+
+class CommunityEvent(CommunityPost):
+    """Admin proxy so events get their own menu entry and filtered list."""
+
+    objects = CommunityEventManager()
+
+    class Meta:
+        proxy = True
+        verbose_name = "event"
+        verbose_name_plural = "events"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.EVENT
+        super().save(*args, **kwargs)
+
+
+class CommunityBlog(CommunityPost):
+    """Admin proxy so blog posts get their own menu entry and filtered list."""
+
+    objects = CommunityBlogManager()
+
+    class Meta:
+        proxy = True
+        verbose_name = "blog post"
+        verbose_name_plural = "blog posts"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.BLOG
+        super().save(*args, **kwargs)
+
+
+class CommunityPodcast(CommunityPost):
+    """Admin proxy so podcast episodes get their own menu entry and list."""
+
+    objects = CommunityPodcastManager()
+
+    class Meta:
+        proxy = True
+        verbose_name = "podcast episode"
+        verbose_name_plural = "podcast episodes"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.PODCAST
+        super().save(*args, **kwargs)
+
+
+class CommunityPostPhoto(OrderedContent):
+    """A gallery picture for a community post (up to 10 per post)."""
+
+    post = models.ForeignKey(
+        CommunityPost,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    image = FilerImageField(
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="community_post_photo_images",
+    )
+    caption = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional caption shown with the picture.",
+    )
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "community post photo"
+        verbose_name_plural = "community post photos"
+
+    def __str__(self):
+        return self.caption or f"Photo for {self.post.title}"
 
 
 class CommunityStream(models.Model):
