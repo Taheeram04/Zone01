@@ -21,6 +21,9 @@ from content.forms import PiscineDateBulkAddForm
 from content.models import (
     Article,
     Category,
+    CommunityBlog,
+    CommunityEvent,
+    CommunityPodcast,
     CommunityPost,
     CommunityPostPhoto,
     CommunityStream,
@@ -413,6 +416,56 @@ class CommunityPostAdmin(
         ),
         ("Timestamps", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
     )
+
+
+class KindScopedCommunityPostAdmin(CommunityPostAdmin):
+    """Share the community editor but lock each proxy to one post kind."""
+
+    kind = None
+    list_filter = ("platform", "is_published", "is_featured")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(kind=self.kind)
+
+    def get_changeform_initial_data(self, request):
+        data = super().get_changeform_initial_data(request)
+        data["kind"] = self.kind
+        return data
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = super().get_fieldsets(request, obj)
+        return tuple(
+            (
+                title,
+                {
+                    **options,
+                    "fields": tuple(
+                        field for field in options.get("fields", ()) if field != "kind"
+                    ),
+                },
+            )
+            for title, options in fieldsets
+            if title != "Post type"
+        )
+
+    def save_model(self, request, obj, form, change):
+        obj.kind = self.kind
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(CommunityEvent)
+class CommunityEventAdmin(KindScopedCommunityPostAdmin):
+    kind = CommunityPost.Kind.EVENT
+
+
+@admin.register(CommunityBlog)
+class CommunityBlogAdmin(KindScopedCommunityPostAdmin):
+    kind = CommunityPost.Kind.BLOG
+
+
+@admin.register(CommunityPodcast)
+class CommunityPodcastAdmin(KindScopedCommunityPostAdmin):
+    kind = CommunityPost.Kind.PODCAST
 
 
 @admin.register(CommunityStream)

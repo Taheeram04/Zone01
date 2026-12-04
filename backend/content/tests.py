@@ -22,6 +22,9 @@ from content.forms import PiscineDateBulkAddForm
 from content.models import (
     Article,
     Category,
+    CommunityBlog,
+    CommunityEvent,
+    CommunityPodcast,
     CommunityPost,
     CommunityPostPhoto,
     CommunityStream,
@@ -821,6 +824,53 @@ class AdminEditLinkTests(TestCase):
             response,
             reverse("admin:site_content_communitypost_delete", args=[post.pk]),
         )
+
+
+@override_settings(DEBUG=True)
+class CommunityKindAdminTests(TestCase):
+    """Events, blogs and podcasts get dedicated, kind-locked admin sections."""
+
+    def setUp(self):
+        set_current_user(None)
+        self.addCleanup(set_current_user, None)
+        self.user = get_user_model().objects.create_superuser(
+            username="kind-editor",
+            email="kind-editor@example.com",
+            password="secret",
+        )
+        self.client.force_login(self.user)
+
+    def test_proxy_models_force_their_kind(self):
+        event = CommunityEvent.objects.create(title="Event", slug="proxy-event")
+        blog = CommunityBlog.objects.create(title="Blog", slug="proxy-blog")
+        podcast = CommunityPodcast.objects.create(title="Podcast", slug="proxy-podcast")
+
+        self.assertEqual(event.kind, CommunityPost.Kind.EVENT)
+        self.assertEqual(blog.kind, CommunityPost.Kind.BLOG)
+        self.assertEqual(podcast.kind, CommunityPost.Kind.PODCAST)
+
+    def test_each_admin_changelist_only_lists_its_own_kind(self):
+        CommunityEvent.objects.create(title="Only event", slug="only-event")
+        CommunityBlog.objects.create(title="Only blog", slug="only-blog")
+        CommunityPodcast.objects.create(title="Only podcast", slug="only-podcast")
+
+        cases = (
+            ("communityevent", "Only event", ("Only blog", "Only podcast")),
+            ("communityblog", "Only blog", ("Only event", "Only podcast")),
+            ("communitypodcast", "Only podcast", ("Only event", "Only blog")),
+        )
+        for model_name, expected, others in cases:
+            response = self.client.get(reverse(f"admin:site_content_{model_name}_changelist"))
+            self.assertContains(response, expected)
+            for other in others:
+                self.assertNotContains(response, other)
+
+    def test_add_forms_hide_the_kind_field_and_keep_the_gallery(self):
+        for model_name in ("communityevent", "communityblog", "communitypodcast"):
+            response = self.client.get(reverse(f"admin:site_content_{model_name}_add"))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, 'name="kind"')
+            self.assertContains(response, "photos (up to 10)")
 
 
 class CategoryModelTests(TestCase):

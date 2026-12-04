@@ -455,6 +455,45 @@ class CommunityPost(OrderedContent):
         return f"{self.get_kind_display()}: {self.title}"
 
 
+class CommunityEvent(CommunityPost):
+    """Admin proxy so events get their own menu entry and filtered list."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "event"
+        verbose_name_plural = "events"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.EVENT
+        super().save(*args, **kwargs)
+
+
+class CommunityBlog(CommunityPost):
+    """Admin proxy so blog posts get their own menu entry and filtered list."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "blog post"
+        verbose_name_plural = "blog posts"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.BLOG
+        super().save(*args, **kwargs)
+
+
+class CommunityPodcast(CommunityPost):
+    """Admin proxy so podcast episodes get their own menu entry and list."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "podcast episode"
+        verbose_name_plural = "podcast episodes"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.PODCAST
+        super().save(*args, **kwargs)
+
+
 class CommunityPostPhoto(OrderedContent):
     """A gallery picture for a community post (up to 10 per post)."""
 
