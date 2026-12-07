@@ -3,6 +3,7 @@ import datetime
 import shutil
 import tempfile
 from datetime import timedelta
+from io import StringIO
 
 from cms.utils.permissions import set_current_user
 from django.contrib import admin
@@ -10,20 +11,27 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from filer.models import File
+from filer.models import Image as FilerImage
 
 from content.admin import PiscineDateAdmin
 from content.forms import PiscineDateBulkAddForm
 from content.models import (
     Article,
     Category,
+    CommunityBlog,
+    CommunityEvent,
+    CommunityPodcast,
     CommunityPost,
+    CommunityPostPhoto,
     CommunityStream,
     ImpactUpdate,
+    NewsPhoto,
     NewsUpdate,
     Page,
     PageSection,
@@ -593,6 +601,26 @@ class CommunityApiTests(TestCase):
         self.assertEqual(event["platform"], "instagram")
         self.assertIsNotNone(event["event_date"])
 
+    def test_community_post_exposes_card_fields(self):
+        CommunityPost.objects.create(
+            kind=CommunityPost.Kind.EVENT,
+            title="Open day",
+            slug="open-day-fields",
+            category="Open day",
+            author_name="Host name",
+            read_minutes=4,
+            location="Zone01 Kisumu Campus",
+        )
+
+        response = self.client.get(reverse("content_api:community-list"))
+
+        self.assertEqual(response.status_code, 200)
+        event = response.json()["results"]["event"][0]
+        self.assertEqual(event["category"], "Open day")
+        self.assertEqual(event["author_name"], "Host name")
+        self.assertEqual(event["read_minutes"], 4)
+        self.assertEqual(event["location"], "Zone01 Kisumu Campus")
+
     def test_content_index_includes_community(self):
         CommunityPost.objects.create(kind=CommunityPost.Kind.BLOG, title="A post", slug="a-post")
 
@@ -640,6 +668,66 @@ class CommunityApiTests(TestCase):
         streams = response.json()["streams"]
         event = next(stream for stream in streams if stream["kind"] == "event")
         self.assertFalse(event["is_active"])
+
+
+class GalleryApiTests(TestCase):
+    PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
+    )
+
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        override = override_settings(MEDIA_ROOT=self.media_dir)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+
+    def _image(self, name):
+        return FilerImage.objects.create(
+            file=ContentFile(self.PNG, name=name),
+            original_filename=name,
+        )
+
+    def test_news_list_exposes_ordered_gallery(self):
+        news = NewsUpdate.objects.create(title="Gallery news")
+        NewsPhoto.objects.create(
+            news=news,
+            image=self._image("second.png"),
+            caption="Second",
+            order=2,
+        )
+        NewsPhoto.objects.create(
+            news=news,
+            image=self._image("first.png"),
+            caption="First",
+            order=1,
+        )
+
+        response = self.client.get(reverse("content_api:news-list"))
+
+        self.assertEqual(response.status_code, 200)
+        gallery = response.json()["results"][0]["gallery"]
+        self.assertEqual([photo["caption"] for photo in gallery], ["First", "Second"])
+        self.assertTrue(all(photo["image"] for photo in gallery))
+
+    def test_community_post_exposes_gallery(self):
+        post = CommunityPost.objects.create(
+            kind=CommunityPost.Kind.NEWS,
+            title="Gallery post",
+            slug="gallery-post",
+        )
+        CommunityPostPhoto.objects.create(
+            post=post,
+            image=self._image("gallery.png"),
+            caption="Community photo",
+        )
+
+        response = self.client.get(reverse("content_api:community-list"))
+
+        self.assertEqual(response.status_code, 200)
+        gallery = response.json()["results"]["news"][0]["gallery"]
+        self.assertEqual(gallery[0]["caption"], "Community photo")
+        self.assertTrue(gallery[0]["image"])
 
 
 class CommunityUploadTests(TestCase):
@@ -758,6 +846,80 @@ class AdminEditLinkTests(TestCase):
             response,
             reverse("admin:site_content_communitypost_delete", args=[post.pk]),
         )
+
+
+@override_settings(DEBUG=True)
+class CommunityKindAdminTests(TestCase):
+    """Events, blogs and podcasts get dedicated, kind-locked admin sections."""
+
+    def setUp(self):
+        set_current_user(None)
+        self.addCleanup(set_current_user, None)
+        self.user = get_user_model().objects.create_superuser(
+            username="kind-editor",
+            email="kind-editor@example.com",
+            password="secret",
+        )
+        self.client.force_login(self.user)
+
+    def test_proxy_models_force_their_kind(self):
+        event = CommunityEvent.objects.create(title="Event", slug="proxy-event")
+        blog = CommunityBlog.objects.create(title="Blog", slug="proxy-blog")
+        podcast = CommunityPodcast.objects.create(title="Podcast", slug="proxy-podcast")
+
+        self.assertEqual(event.kind, CommunityPost.Kind.EVENT)
+        self.assertEqual(blog.kind, CommunityPost.Kind.BLOG)
+        self.assertEqual(podcast.kind, CommunityPost.Kind.PODCAST)
+
+    def test_each_admin_changelist_only_lists_its_own_kind(self):
+        CommunityEvent.objects.create(title="Only event", slug="only-event")
+        CommunityBlog.objects.create(title="Only blog", slug="only-blog")
+        CommunityPodcast.objects.create(title="Only podcast", slug="only-podcast")
+
+        cases = (
+            ("communityevent", "Only event", ("Only blog", "Only podcast")),
+            ("communityblog", "Only blog", ("Only event", "Only podcast")),
+            ("communitypodcast", "Only podcast", ("Only event", "Only blog")),
+        )
+        for model_name, expected, others in cases:
+            response = self.client.get(reverse(f"admin:site_content_{model_name}_changelist"))
+            self.assertContains(response, expected)
+            for other in others:
+                self.assertNotContains(response, other)
+
+    def test_add_forms_hide_the_kind_field_and_keep_the_gallery(self):
+        for model_name in ("communityevent", "communityblog", "communitypodcast"):
+            response = self.client.get(reverse(f"admin:site_content_{model_name}_add"))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, 'name="kind"')
+            self.assertContains(response, "photos (up to 10)")
+
+
+class SeedCommunityContentTests(TestCase):
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media_dir)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+
+    def test_seed_is_idempotent(self):
+        call_command("seed_community_content", stdout=StringIO())
+        first = (
+            CommunityEvent.objects.count(),
+            CommunityBlog.objects.count(),
+            CommunityPodcast.objects.count(),
+        )
+
+        call_command("seed_community_content", stdout=StringIO())
+        second = (
+            CommunityEvent.objects.count(),
+            CommunityBlog.objects.count(),
+            CommunityPodcast.objects.count(),
+        )
+
+        self.assertEqual(first, (5, 3, 2))
+        self.assertEqual(first, second)
 
 
 class CategoryModelTests(TestCase):

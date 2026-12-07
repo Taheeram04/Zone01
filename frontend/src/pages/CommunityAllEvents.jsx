@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Container } from '../components/layout.jsx';
 import CommunityViewAllHero from '../components/community/CommunityViewAllHero.jsx';
 import CommunityImagePlaceholder from '../components/community/CommunityImagePlaceholder.jsx';
 import { INITIAL_EVENTS_DATA } from '../data/community-events.data.js';
+import {
+  fetchCommunityGroups,
+  mapEventPosts,
+} from '../lib/community-content.js';
 import '../styles/community.css';
 
 /**
@@ -21,14 +25,43 @@ import '../styles/community.css';
  *   - Hover: light blue background, shifts inward, arrow fills blue
  * - "Load more events" pill
  */
+const eventTime = (value) => {
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
+};
+
 export default function CommunityAllEvents() {
   const [tab, setTab] = useState('upcoming');
   const [visibleCount, setVisibleCount] = useState(6);
+  const [events, setEvents] = useState(INITIAL_EVENTS_DATA);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadEvents = async () => {
+      try {
+        const groups = await fetchCommunityGroups(controller.signal);
+        if (controller.signal.aborted || groups.events.length === 0) return;
+
+        const mapped = mapEventPosts(groups.events, INITIAL_EVENTS_DATA);
+        if (mapped.length > 0) setEvents(mapped);
+      } catch {
+        // Keep the editorial fallback if the CMS is unavailable.
+      }
+    };
+
+    loadEvents();
+    return () => controller.abort();
+  }, []);
 
   const isUpcoming = tab === 'upcoming';
-  const filteredEvents = INITIAL_EVENTS_DATA.filter((e) =>
-    isUpcoming ? !e.isPast : e.isPast,
-  );
+  const filteredEvents = events
+    .filter((event) => (isUpcoming ? !event.isPast : event.isPast))
+    .sort((a, b) =>
+      isUpcoming
+        ? eventTime(a.startDate) - eventTime(b.startDate)
+        : eventTime(b.startDate) - eventTime(a.startDate),
+    );
 
   const visibleEvents = filteredEvents.slice(0, visibleCount);
   const hasMore = visibleCount < filteredEvents.length;
@@ -100,6 +133,12 @@ export default function CommunityAllEvents() {
         <Container>
           <div className="mx-auto w-full max-w-7xl">
             <div className="flex flex-col">
+              {visibleEvents.length === 0 && (
+                <p className="py-20 text-center font-mono text-sm text-[var(--community-muted)]">
+                  No {isUpcoming ? 'upcoming' : 'past'} events to show.
+                </p>
+              )}
+
               {visibleEvents.map((event, idx) => {
                 const isFirstUpcoming = isUpcoming && idx === 0;
 

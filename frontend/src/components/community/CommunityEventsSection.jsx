@@ -4,9 +4,11 @@ import { Container } from '../layout.jsx';
 import CommunitySectionHeader from './CommunitySectionHeader.jsx';
 import CommunityImagePlaceholder from './CommunityImagePlaceholder.jsx';
 import { INITIAL_EVENTS_DATA } from '../../data/community-events.data.js';
+import {
+  fetchCommunityGroups,
+  mapEventPosts,
+} from '../../lib/community-content.js';
 import '../../styles/community.css';
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 /**
  * Community Events Section
@@ -18,49 +20,31 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
  * - Notches on both edges and dashed divider
  * - Hover lifts card 6px
  */
+const FALLBACK_EVENTS = INITIAL_EVENTS_DATA.filter((event) => !event.isPast);
+
 export default function CommunityEventsSection() {
-  const [events, setEvents] = useState(INITIAL_EVENTS_DATA.filter((e) => !e.isPast));
+  const [events, setEvents] = useState(FALLBACK_EVENTS);
 
   useEffect(() => {
     const controller = new AbortController();
 
     const fetchEvents = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/community/`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        });
-        if (!res.ok) return;
-        const payload = await res.json();
-        const eventPosts = Array.isArray(payload?.event)
-          ? payload.event
-          : Array.isArray(payload?.results?.event)
-            ? payload.results.event
-            : [];
+        const groups = await fetchCommunityGroups(controller.signal);
+        const eventPosts = groups.events;
 
         if (eventPosts.length > 0 && !controller.signal.aborted) {
-          const mapped = eventPosts.map((ev, idx) => {
-            const fallback = INITIAL_EVENTS_DATA[idx] || INITIAL_EVENTS_DATA[0];
-            const dateObj = ev.event_date ? new Date(ev.event_date) : null;
-            return {
-              id: ev.id || `fetched-event-${idx}`,
-              title: ev.title || fallback?.title || 'Event title placeholder, two lines at most',
-              type: ev.category || fallback?.type || (idx === 0 ? 'Open day' : idx === 1 ? 'Workshop' : 'Demo day'),
-              dateNumeral: dateObj ? String(dateObj.getDate()).padStart(2, '0') : fallback?.dateNumeral || 'DD',
-              month: dateObj ? dateObj.toLocaleDateString('en-GB', { month: 'short' }) : fallback?.month || 'Mon',
-              year: dateObj ? String(dateObj.getFullYear()) : fallback?.year || 'YYYY',
-              startDate: ev.event_date || fallback?.startDate || '2026-12-05',
-              time: ev.time || fallback?.time || '[00:00 – 00:00 EAT]',
-              venue: ev.venue || fallback?.venue || 'Zone01 Kisumu Campus',
-              image: ev.image || fallback?.image || null,
-              registerUrl: ev.external_url || '/community/events',
-              isPast: false,
-              next: idx === 0,
-              tone: idx === 0 ? 'c' : idx % 2 === 0 ? 'b' : 'a',
-            };
+          const mapped = mapEventPosts(eventPosts, INITIAL_EVENTS_DATA);
+
+          const upcoming = mapped
+            .filter((event) => !event.isPast)
+            .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+          upcoming.forEach((event, idx) => {
+            event.next = idx === 0;
+            event.tone = idx === 0 ? 'c' : idx % 2 === 0 ? 'b' : 'a';
           });
 
-          setEvents(mapped);
+          setEvents(upcoming);
         }
       } catch {
         // Fall back to INITIAL_EVENTS_DATA
@@ -74,7 +58,7 @@ export default function CommunityEventsSection() {
 
   const displayCards = events.slice(0, 3);
   while (displayCards.length < 3) {
-    displayCards.push(INITIAL_EVENTS_DATA[displayCards.length] || INITIAL_EVENTS_DATA[0]);
+    displayCards.push(FALLBACK_EVENTS[displayCards.length] || FALLBACK_EVENTS[0]);
   }
 
   const nextUp = displayCards[0];
@@ -89,7 +73,6 @@ export default function CommunityEventsSection() {
       <Container>
         <div className="w-full">
           <CommunitySectionHeader
-            step="02 — Events"
             titleLead="Join us"
             titleAccent="in the Zone"
           />

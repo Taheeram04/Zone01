@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 /**
  * Shared section header for the Community page sections:
  * Max width 1240px, 32px side padding, ~100px vertical padding.
- * Left: monospace step label ("01 — News") + Montserrat clamp heading (38px-72px) with primary blue final word.
+ * Left: optional monospace step label + Montserrat clamp heading (38px-72px)
+ * with primary blue final word.
  * Right: monospace paragraph (max 360px) + "View all" pill linking to the view-all page.
  */
 export default function CommunitySectionHeader({
@@ -18,15 +19,17 @@ export default function CommunitySectionHeader({
   return (
     <div className="community-rise mb-10 flex flex-wrap items-end justify-between gap-6 md:mb-12">
       <div>
-        <span
-          className={`font-mono text-[11px] font-bold uppercase tracking-[0.14em] ${
-            dark ? 'text-white/80' : 'text-[var(--community-blue)]'
-          }`}
-        >
-          {step}
-        </span>
+        {step && (
+          <span
+            className={`font-mono text-[11px] font-bold uppercase tracking-[0.14em] ${
+              dark ? 'text-white/80' : 'text-[var(--community-blue)]'
+            }`}
+          >
+            {step}
+          </span>
+        )}
         <h2
-          className={`mt-3 font-sans text-[clamp(28px,3.2vw,44px)] font-extrabold uppercase leading-[1.08] tracking-tight sm:mt-4 ${
+          className={`${step ? 'mt-3 sm:mt-4 ' : ''}font-sans text-[clamp(28px,3.2vw,44px)] font-extrabold uppercase leading-[1.08] tracking-tight ${
             dark ? 'text-white' : 'text-black'
           }`}
         >

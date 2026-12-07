@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Container } from '../components/layout.jsx';
 import CommunityViewAllHero from '../components/community/CommunityViewAllHero.jsx';
 import CommunityImagePlaceholder from '../components/community/CommunityImagePlaceholder.jsx';
 import { INITIAL_BLOGS_DATA } from '../data/community-blogs.data.js';
+import {
+  fetchCommunityGroups,
+  mapBlogPosts,
+} from '../lib/community-content.js';
 import '../styles/community.css';
 
 const TABS = ['All', 'Tutorials', 'Career', 'Community', 'Stories'];
@@ -22,11 +26,30 @@ export default function CommunityAllBlogs() {
   const [activeTab, setActiveTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(9);
+  const [blogs, setBlogs] = useState(INITIAL_BLOGS_DATA);
 
-  const featuredBlog =
-    INITIAL_BLOGS_DATA.find((b) => b.featured) || INITIAL_BLOGS_DATA[0];
+  useEffect(() => {
+    const controller = new AbortController();
 
-  const gridPool = INITIAL_BLOGS_DATA.filter((b) => b.id !== featuredBlog.id);
+    const loadBlogs = async () => {
+      try {
+        const groups = await fetchCommunityGroups(controller.signal);
+        if (controller.signal.aborted || groups.blogs.length === 0) return;
+
+        const mapped = mapBlogPosts(groups.blogs, INITIAL_BLOGS_DATA);
+        if (mapped.length > 0) setBlogs(mapped);
+      } catch {
+        // Keep the editorial fallback if the CMS is unavailable.
+      }
+    };
+
+    loadBlogs();
+    return () => controller.abort();
+  }, []);
+
+  const featuredBlog = blogs.find((blog) => blog.featured) || blogs[0];
+
+  const gridPool = blogs.filter((blog) => blog.id !== featuredBlog.id);
 
   // Client-side filtering
   const filteredBlogs = gridPool.filter((item) => {
