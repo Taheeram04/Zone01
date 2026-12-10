@@ -147,6 +147,9 @@ export default function ImpactPage({ children }) {
             playsInline
             preload="metadata"
             poster={impactBgPoster}
+            disablePictureInPicture
+            disableRemotePlayback
+            controlsList="nodownload noplaybackrate noremoteplayback"
             aria-hidden="true"
           >
             <source src={impactBgVideo} type="video/mp4" />
