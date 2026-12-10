@@ -738,6 +738,11 @@ class CommunityUploadTests(TestCase):
     )
 
     def setUp(self):
+        # django CMS keeps the current user in a thread-local. Clear it before
+        # each test so a user from the previous (rolled-back) test cannot be
+        # referenced by the CMS post_save signal when this test creates users.
+        set_current_user(None)
+        self.addCleanup(set_current_user, None)
         self.media_dir = tempfile.mkdtemp()
         override = override_settings(MEDIA_ROOT=self.media_dir)
         override.enable()
@@ -798,6 +803,24 @@ class CommunityUploadTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["uploaded"], 0)
+
+    def test_cross_origin_upload_is_rejected(self):
+        user = get_user_model().objects.create_user(
+            username="uploader",
+            password="x",
+            is_staff=True,
+        )
+        self.client.force_login(user)
+
+        response = self.client.post(
+            "/admin/community-upload/?type=image",
+            {"upload": SimpleUploadedFile("news.png", self.PNG, content_type="image/png")},
+            HTTP_HOST="localhost",
+            HTTP_ORIGIN="https://evil.example",
+        )
+
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["uploaded"], 0)
 
 

@@ -7,6 +7,7 @@ Configuration is read from the environment and may be seeded from a local
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext_lazy as _
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,6 +20,18 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="insecure-development-key")
 DEBUG = env("DJANGO_DEBUG")
+# Never start a production process with a placeholder key: a leaked/default
+# SECRET_KEY lets an attacker forge sessions and password-reset tokens. Fail
+# loudly instead of silently running insecurely.
+INSECURE_SECRET_KEYS = {
+    "insecure-development-key",
+    "insecure-compose-key-change-me",
+    "change-me-in-production",
+}
+if not DEBUG and SECRET_KEY in INSECURE_SECRET_KEYS:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY must be set to a strong, unique value when DJANGO_DEBUG is false."
+    )
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
 APP_VERSION = env("APP_VERSION", default="dev")
 
@@ -45,11 +58,31 @@ USE_X_FORWARDED_HOST = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+# Force HTTPS in production (set DJANGO_SECURE_SSL_REDIRECT=true in the hosting
+# environment). It defaults to false so local HTTP development and the test
+# suite work unchanged. Health checks are exempt so an HTTP probe behind the
+# proxy cannot enter a redirect loop.
+SECURE_SSL_REDIRECT = env.bool("DJANGO_SECURE_SSL_REDIRECT", default=False)
+SECURE_REDIRECT_EXEMPT = [r"^healthz$"]
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
 SECURE_HSTS_PRELOAD = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+# Keep the admin session/CSRF cookies off cross-site requests. This also protects
+# the CSRF-exempt editor upload endpoint.
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+
+# Simple per-IP lockout for failed admin logins (see core.middleware).
+ADMIN_LOGIN_MAX_ATTEMPTS = env.int("ADMIN_LOGIN_MAX_ATTEMPTS", default=10)
+ADMIN_LOGIN_LOCKOUT_SECONDS = env.int("ADMIN_LOGIN_LOCKOUT_SECONDS", default=300)
+
+# Cap request bodies that are kept in memory (JSON/form data, not file uploads).
+# Public endpoints only need small payloads; this stops a single request from
+# buffering an unbounded amount of data and exhausting worker memory.
+DATA_UPLOAD_MAX_MEMORY_SIZE = env.int("DATA_UPLOAD_MAX_MEMORY_SIZE", default=1_000_000)
+DATA_UPLOAD_MAX_NUMBER_FIELDS = env.int("DATA_UPLOAD_MAX_NUMBER_FIELDS", default=1000)
 
 INSTALLED_APPS = [
     "djangocms_simple_admin_style",
@@ -109,6 +142,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Rate-limit failed admin logins before authentication runs.
+    "core.middleware.AdminLoginRateLimitMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -240,6 +275,8 @@ CMS_CONFIRM_VERSION4 = True
 SITE_ID = 1
 CMS_TEMPLATES = (("base.html", _("Standard")),)
 CMS_PERMISSION = True
+# SAMEORIGIN (not DENY) because the django CMS toolbar uses a same-origin
+# sideframe for editing. Cross-origin framing is still blocked.
 X_FRAME_OPTIONS = "SAMEORIGIN"
 TEXT_INLINE_EDITING = True
 DJANGOCMS_VERSIONING_ALLOW_DELETING_VERSIONS = True
@@ -314,7 +351,38 @@ FRONTEND_HEALTH_TIMEOUT = env.float("FRONTEND_HEALTH_TIMEOUT", default=5.0)
 
 CORS_ALLOW_ALL_ORIGINS = API_CORS_ALLOW_ALL
 CORS_ALLOWED_ORIGINS = API_CORS_ALLOWED_ORIGINS
-CORS_ALLOW_CREDENTIALS = True
+# The public API is read-only and anonymous and never needs cookies. Keeping
+# credentials off also avoids the dangerous allow-all-origins + credentials
+# combination if API_CORS_ALLOW_ALL is ever switched on by mistake.
+CORS_ALLOW_CREDENTIALS = env.bool("API_CORS_ALLOW_CREDENTIALS", default=False)
+if not DEBUG and API_CORS_ALLOW_ALL:
+    raise ImproperlyConfigured(
+        "API_CORS_ALLOW_ALL must be false in production; list trusted origins in "
+        "API_CORS_ALLOWED_ORIGINS instead."
+    )
+
+# ---------------------------------------------------------------------------
+# Write-endpoint abuse limits
+# ---------------------------------------------------------------------------
+# Public POST endpoints (applications, newsletter sign-up) are throttled per
+# client IP through DRF's ``ScopedRateThrottle``. Tune these from the
+# environment if a shared campus/NAT address needs a different allowance.
+API_THROTTLE_APPLICATIONS = env("API_THROTTLE_APPLICATIONS", default="20/hour")
+API_THROTTLE_NEWSLETTER = env("API_THROTTLE_NEWSLETTER", default="30/hour")
+API_THROTTLE_TALENT_REQUESTS = env("API_THROTTLE_TALENT_REQUESTS", default="10/hour")
+REST_FRAMEWORK = {
+    "DEFAULT_THROTTLE_RATES": {
+        "applications": API_THROTTLE_APPLICATIONS,
+        "newsletter": API_THROTTLE_NEWSLETTER,
+        "talent_requests": API_THROTTLE_TALENT_REQUESTS,
+    },
+}
+
+# Where the *Hire Talent* shortlist form emails new requests. Every request is
+# also stored in the admin, so a mail outage does not lose it.
+TALENT_REQUEST_EMAIL = env("TALENT_REQUEST_EMAIL", default="talent@zone01kisumu.ke")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@zone01kisumu.ke")
+SERVER_EMAIL = env("SERVER_EMAIL", default=DEFAULT_FROM_EMAIL)
 
 # ---------------------------------------------------------------------------
 # WhatsApp FAQ assistant (Meta WhatsApp Cloud API)
@@ -335,7 +403,14 @@ WHATSAPP_VERIFY_TOKEN = env("WHATSAPP_VERIFY_TOKEN", default="")
 WHATSAPP_ACCESS_TOKEN = env("WHATSAPP_ACCESS_TOKEN", default="")
 WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID", default="")
 WHATSAPP_APP_SECRET = env("WHATSAPP_APP_SECRET", default="")
-WHATSAPP_API_VERSION = env("WHATSAPP_API_VERSION", default="v21.0")
+# With no app secret, unsigned deliveries are only accepted in DEBUG (local
+# development). In production the webhook fails closed, so a misconfigured
+# deployment cannot be driven by anyone who knows the public URL.
+WHATSAPP_REQUIRE_SIGNATURE = env.bool("WHATSAPP_REQUIRE_SIGNATURE", default=not DEBUG)
+# Per-sender ceiling: stops one WhatsApp user from triggering an unbounded
+# number of AI calls, outbound replies and database rows.
+WHATSAPP_MAX_MESSAGES_PER_MINUTE = env.int("WHATSAPP_MAX_MESSAGES_PER_MINUTE", default=30)
+WHATSAPP_API_VERSION = env("WHATSAPP_API_VERSION", default="v27.0")
 WHATSAPP_DRY_RUN = env.bool("WHATSAPP_DRY_RUN", default=False)
 WHATSAPP_TIMEOUT = env.float("WHATSAPP_TIMEOUT", default=10.0)
 # Minimum match score (0..1) before an FAQ answer is sent. When nothing clears

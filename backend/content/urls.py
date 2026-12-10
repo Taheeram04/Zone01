@@ -1,12 +1,17 @@
-"""URL routes for the content JSON API."""
+"""URL routes for the content JSON API.
+
+Every route is read-only except ``newsletter/``, the throttled public sign-up
+endpoint used by the website footer.
+"""
 
 from django.urls import path
 
-from content import api
+from content import api, views
 
 app_name = "content_api"
 
 urlpatterns = [
+    path("newsletter/", views.NewsletterSubscribeView.as_view(), name="newsletter-subscribe"),
     path("content/", api.content_index, name="content-index"),
     path("partners/", api.partner_list, name="partner-list"),
     path("staff/", api.staff_list, name="staff-list"),

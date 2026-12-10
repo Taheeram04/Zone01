@@ -30,6 +30,7 @@ from content.models import (
     FaqCategory,
     FaqItem,
     ImpactUpdate,
+    NewsletterSubscriber,
     NewsPhoto,
     NewsUpdate,
     Page,
@@ -499,6 +500,20 @@ class SiteLinkAdmin(admin.ModelAdmin):
     search_fields = ("label", "url")
     readonly_fields = ("created_at",)
     ordering = ("order", "id")
+
+
+@admin.register(NewsletterSubscriber)
+class NewsletterSubscriberAdmin(TrigramSearchMixin, admin.ModelAdmin):
+    """Read the community mailing list collected by the footer form."""
+
+    list_display = ("email", "source", "is_active", "created_at")
+    list_editable = ("is_active",)
+    list_filter = ("is_active", "source")
+    search_fields = ("email",)
+    trigram_search_fields = ("email",)
+    search_help_text = "Search subscriber email addresses."
+    readonly_fields = ("created_at", "updated_at")
+    ordering = ("-created_at",)
 
 
 @admin.register(PiscineDate)

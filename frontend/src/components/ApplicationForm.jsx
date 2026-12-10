@@ -95,19 +95,38 @@ export default function ApplicationForm() {
 
       <label>
         Full Name
-        <input name="name" value={form.name} onChange={handleChange} required />
+        <input
+          name="name"
+          value={form.name}
+          onChange={handleChange}
+          maxLength={200}
+          required
+        />
         {errors.name && <span className="field-error">{errors.name}</span>}
       </label>
 
       <label>
         Email
-        <input type="email" name="email" value={form.email} onChange={handleChange} required />
+        <input
+          type="email"
+          name="email"
+          value={form.email}
+          onChange={handleChange}
+          maxLength={254}
+          required
+        />
         {errors.email && <span className="field-error">{errors.email}</span>}
       </label>
 
       <label>
         Phone
-        <input type="tel" name="phone" value={form.phone} onChange={handleChange} />
+        <input
+          type="tel"
+          name="phone"
+          value={form.phone}
+          onChange={handleChange}
+          maxLength={30}
+        />
         {errors.phone && <span className="field-error">{errors.phone}</span>}
       </label>
 
@@ -124,7 +143,14 @@ export default function ApplicationForm() {
 
       <label>
         Motivation
-        <textarea name="motivation" value={form.motivation} onChange={handleChange} required rows={4} />
+        <textarea
+          name="motivation"
+          value={form.motivation}
+          onChange={handleChange}
+          maxLength={5000}
+          required
+          rows={4}
+        />
         {errors.motivation && <span className="field-error">{errors.motivation}</span>}
       </label>
 
