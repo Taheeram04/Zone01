@@ -36,9 +36,14 @@ def send_text(wa_id: str, body: str):
     HTTP call is made and ``message_id`` is ``None``. Raises
     :class:`WhatsAppSendError` on failure so the caller can log it.
     """
-    if settings.WHATSAPP_DRY_RUN or not is_configured():
+    if settings.WHATSAPP_DRY_RUN:
         logger.info("[WhatsApp dry-run] -> %s: %s", wa_id, body)
         return None, "dry_run"
+    if not is_configured():
+        raise WhatsAppSendError(
+            "WhatsApp credentials are not configured: set WHATSAPP_ACCESS_TOKEN "
+            "and WHATSAPP_PHONE_NUMBER_ID, or set WHATSAPP_DRY_RUN=true for local testing."
+        )
 
     url = (
         f"{GRAPH_BASE}/{settings.WHATSAPP_API_VERSION}/{settings.WHATSAPP_PHONE_NUMBER_ID}/messages"
@@ -61,9 +66,10 @@ def send_text(wa_id: str, body: str):
     )
     try:
         with urllib.request.urlopen(request, timeout=settings.WHATSAPP_TIMEOUT) as response:
-            result = json.loads(response.read().decode("utf-8") or "{}")
+            # Cap the response so a misbehaving upstream cannot exhaust memory.
+            result = json.loads(response.read(1_000_000).decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = exc.read(1_000).decode("utf-8", errors="replace")
         raise WhatsAppSendError(f"HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise WhatsAppSendError(str(exc)) from exc

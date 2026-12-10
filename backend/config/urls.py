@@ -2,7 +2,9 @@
 
 One Django service hosts the whole product:
 
-* ``/api/``     - the read-only JSON API the React frontend consumes.
+* ``/api/``     - the JSON API the React frontend consumes. Most routes are
+  read-only content; ``/api/applicants/``, ``/api/newsletter/`` and
+  ``/api/services/talent-requests/`` accept validated, throttled POSTs.
   ``/api/services/`` serves the Hire Talent service catalogue.
 * ``/admin/``   - the Django admin (content editing, events).
 * ``/healthz``  - liveness check.
@@ -21,6 +23,7 @@ from django.views.i18n import JavaScriptCatalog
 
 from content import views as content_views
 from core.views import api_not_found, frontend_status, health, robots_txt, sitemap_xml, spa
+from whatsapp_bot import views as whatsapp_views
 
 admin.site.site_header = "Zone01 CMS"
 admin.site.site_title = "Zone01 CMS"
@@ -37,7 +40,11 @@ urlpatterns = [
     # Unknown API paths must 404 as JSON, not fall through to the SPA.
     re_path(r"^api/.*$", api_not_found, name="api-not-found"),
     # WhatsApp Cloud API webhook (GET verify + POST events). Public and
-    # CSRF-exempt; see whatsapp_bot.views.
+    # CSRF-exempt; see whatsapp_bot.views. Meta's dashboard sometimes stores
+    # the callback URL without the trailing slash, so route both forms to the
+    # same view instead of letting APPEND_SLASH redirect a POST (Meta does not
+    # replay failed POSTs).
+    path("webhooks/whatsapp", whatsapp_views.webhook, name="whatsapp-webhook-no-slash"),
     path("webhooks/whatsapp/", include("whatsapp_bot.urls")),
 ] + i18n_patterns(
     path("jsi18n/", JavaScriptCatalog.as_view(), name="javascript-catalog"),
