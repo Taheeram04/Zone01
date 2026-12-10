@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from services.models import Service
+from services.models import Service, TalentRequest
 
 
 @admin.register(Service)
@@ -37,4 +37,45 @@ class ServiceAdmin(admin.ModelAdmin):
             },
         ),
         ("Metadata", {"fields": ("created_at",), "classes": ("collapse",)}),
+    )
+
+
+@admin.register(TalentRequest)
+class TalentRequestAdmin(admin.ModelAdmin):
+    """Employer shortlist requests submitted from the Hire Talent page."""
+
+    list_display = (
+        "organisation",
+        "name",
+        "email",
+        "people",
+        "employment",
+        "status",
+        "created_at",
+    )
+    list_editable = ("status",)
+    list_filter = ("status", "employment", "arrangement")
+    search_fields = ("organisation", "name", "email", "roles", "skills")
+    readonly_fields = ("created_at", "updated_at")
+    ordering = ("-created_at",)
+    fieldsets = (
+        (
+            "Request",
+            {
+                "fields": (
+                    "organisation",
+                    "name",
+                    "email",
+                    "roles",
+                    "skills",
+                    "people",
+                    "employment",
+                    "arrangement",
+                    "start_date",
+                    "notes",
+                )
+            },
+        ),
+        ("Follow-up", {"fields": ("status",)}),
+        ("Metadata", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
     )
