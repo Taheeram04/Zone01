@@ -13,6 +13,9 @@ import {
 } from 'react-icons/fa6';
 import logo from '../assets/whitelogo.webp';
 
+// The API can be hosted separately from the static frontend (see render.yaml).
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+
 // Bottom navigation links matching the requested design and existing routes
 const NAV_LINKS = [
   { label: 'HOME', href: '/' },
@@ -73,20 +76,46 @@ const EASE = [0.2, 0.7, 0.2, 1];
 
 const Footer = () => {
   const [email, setEmail] = useState('');
-  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [subscribeStatus, setSubscribeStatus] = useState('idle'); // idle | submitting | success | error
+  const [subscribeMessage, setSubscribeMessage] = useState('');
   const footerRef = useRef(null);
   const prefersReduced = useReducedMotion();
 
   // Trigger reveal animation once when footer enters viewport
   const isInView = useInView(footerRef, { once: true, amount: 0.15 });
 
-  const handleSubscribe = (e) => {
+  const handleSubscribe = async (e) => {
     e.preventDefault();
-    if (!email) return;
-    console.log('Subscribe:', email);
-    setIsSubscribed(true);
-    setEmail('');
-    setTimeout(() => setIsSubscribed(false), 4000);
+    const trimmed = email.trim();
+    if (!trimmed || subscribeStatus === 'submitting') return;
+
+    setSubscribeStatus('submitting');
+    setSubscribeMessage('');
+    try {
+      const res = await fetch(`${API_BASE}/api/newsletter/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 429) {
+        setSubscribeStatus('error');
+        setSubscribeMessage('Too many attempts. Please try again later.');
+        return;
+      }
+      if (!res.ok) {
+        setSubscribeStatus('error');
+        setSubscribeMessage('Please enter a valid email address.');
+        return;
+      }
+      setSubscribeStatus('success');
+      setSubscribeMessage(data.message || "You're subscribed to the Zone01 community list.");
+      setEmail('');
+    } catch {
+      setSubscribeStatus('error');
+      setSubscribeMessage('Network error. Please try again.');
+    }
   };
 
   const scrollToTop = () => {
@@ -189,19 +218,41 @@ const Footer = () => {
                 <input
                   id="footer-email-input"
                   type="email"
+                  name="email"
                   required
+                  maxLength={254}
+                  autoComplete="email"
+                  disabled={subscribeStatus === 'submitting'}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (subscribeStatus !== 'idle' && subscribeStatus !== 'submitting') {
+                      setSubscribeStatus('idle');
+                      setSubscribeMessage('');
+                    }
+                  }}
                   placeholder="Your email address"
-                  className="w-full min-w-0 h-[44px] bg-transparent border-0 px-4 sm:px-6 font-sans text-[15px] sm:text-[16px] text-[#092C3E] placeholder:text-[#0A4FBF] focus:outline-none focus:ring-0"
+                  className="w-full min-w-0 h-[44px] bg-transparent border-0 px-4 sm:px-6 font-sans text-[15px] sm:text-[16px] text-[#092C3E] placeholder:text-[#0A4FBF] focus:outline-none focus:ring-0 disabled:opacity-70"
                 />
                 <button
                   type="submit"
-                  className="h-[44px] px-6 sm:px-8 shrink-0 rounded-full bg-[#0063F9] text-white font-sans font-semibold text-[15px] sm:text-[16px] whitespace-nowrap hover:bg-[#092C3E] active:scale-[0.97] transition-all duration-200 cursor-pointer flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                  disabled={subscribeStatus === 'submitting'}
+                  className="h-[44px] px-6 sm:px-8 shrink-0 rounded-full bg-[#0063F9] text-white font-sans font-semibold text-[15px] sm:text-[16px] whitespace-nowrap hover:bg-[#092C3E] active:scale-[0.97] transition-all duration-200 cursor-pointer flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 motion-reduce:transform-none motion-reduce:transition-none disabled:cursor-wait disabled:opacity-70"
                 >
-                  {isSubscribed ? 'Subscribed!' : 'Get Started'}
+                  {subscribeStatus === 'submitting'
+                    ? 'Sending...'
+                    : subscribeStatus === 'success'
+                      ? 'Subscribed!'
+                      : 'Get Started'}
                 </button>
               </form>
+              <p
+                role="status"
+                aria-live="polite"
+                className="mt-2 min-h-[20px] font-sans text-[13px] sm:text-[14px] text-white"
+              >
+                {subscribeMessage}
+              </p>
             </motion.div>
 
             {/* 4. Row of Six Social Icons */}

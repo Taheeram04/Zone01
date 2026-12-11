@@ -1,4 +1,8 @@
 User-agent: *
 Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /filer/
+Disallow: /webhooks/
 
 Sitemap: https://www.zone01kisumu.ke/sitemap.xml

@@ -19,6 +19,7 @@ primary_region = 'jnb'
   CSRF_TRUSTED_ORIGINS = 'https://zone01-kisumu-api.fly.dev,https://zone01kisumu.ke,https://www.zone01kisumu.ke'
   DJANGO_ALLOWED_HOSTS = 'zone01-kisumu-api.fly.dev,zone01kisumu.ke,www.zone01kisumu.ke'
   DJANGO_DEBUG = 'false'
+  DJANGO_SECURE_SSL_REDIRECT = 'true'
   FRONTEND_URL = 'https://www.zone01kisumu.ke'
 
 [http_service]
