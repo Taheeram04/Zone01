@@ -11,6 +11,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from core.middleware import get_client_ip
+from services import turnstile
 from services.serializers import TalentRequestSerializer
 
 logger = logging.getLogger(__name__)
@@ -72,9 +74,11 @@ def _notify_talent_team(talent_request):
 class TalentRequestCreateView(APIView):
     """Accept a validated talent shortlist request.
 
-    Public and unauthenticated, so it is deliberately narrow: only the fields
-    in :class:`~services.serializers.TalentRequestSerializer` are read, every
-    value is length-capped and validated, and per-IP throttling limits abuse.
+    Public and unauthenticated, so it is deliberately narrow: a Cloudflare
+    Turnstile token is verified before anything is stored or emailed, only the
+    fields in :class:`~services.serializers.TalentRequestSerializer` are read,
+    every value is length-capped and validated, and per-IP throttling limits
+    abuse.
     """
 
     authentication_classes = []
@@ -84,6 +88,24 @@ class TalentRequestCreateView(APIView):
     throttle_scope = "talent_requests"
 
     def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
+        if not turnstile.verify(
+            data.get("turnstile_token", ""),
+            get_client_ip(request),
+        ):
+            return Response(
+                {
+                    "success": False,
+                    "errors": {
+                        "turnstile": [
+                            "The security check could not be verified. "
+                            "Please complete it and try again."
+                        ]
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         serializer = TalentRequestSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(

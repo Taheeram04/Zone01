@@ -52,6 +52,13 @@ Configuration is read from the environment and may be seeded from `.env`.
 | `DJANGO_ADMIN_2FA`     | `true` when `DJANGO_DEBUG=false`                     | Require TOTP for every staff/admin account |
 | `DJANGO_ADMIN_HONEYPOT` | `true` when the admin path is moved                 | Serve a decoy login at the old `/admin/` path and log probes |
 | `NUM_PROXIES`          | `1`                                                  | Trusted proxy hops for client-IP extraction |
+| `TURNSTILE_SITE_KEY`   | _(empty)_                                            | Cloudflare Turnstile public key for the Hire Talent form; also injected into the SPA as a meta tag |
+| `TURNSTILE_SECRET_KEY` | _(empty)_                                            | Turnstile secret; set together with the site key |
+| `TURNSTILE_ENABLED`    | `true` when either key is set                        | Force Turnstile verification on/off; a partial configuration fails closed |
+| `TURNSTILE_ACTION`     | `talent_request`                                     | Expected widget action; tokens for another action are rejected |
+| `TURNSTILE_EXPECTED_HOSTNAME` | _(empty)_                                     | Optional hostname allow-list for tokens |
+| `TURNSTILE_VERIFY_URL` | Cloudflare `siteverify` URL                          | Verification endpoint override (tests/proxy) |
+| `TURNSTILE_TIMEOUT`    | `5`                                                  | Seconds to wait for Cloudflare verification |
 | `API_CORS_ALLOWED_ORIGINS` | localhost + `www.zone01kisumu.ke` origins        | Frontend origins allowed to call `/api/` |
 | `API_CORS_ALLOW_ALL`   | `false`                                              | Allow every origin to call `/api/`      |
 | `CSRF_TRUSTED_ORIGINS` | _(empty)_                                            | Full origins trusted for admin forms, e.g. `https://zone01-kisumu-api.fly.dev` |
@@ -64,6 +71,26 @@ Configuration is read from the environment and may be seeded from `.env`.
 
 After the first deploy, set the site domain in **Admin → Sites** to match your
 hostname (the default is `example.com`).
+
+## Hire Talent form protection
+
+`POST /api/services/talent-requests/` is public, so it is protected with
+Cloudflare Turnstile. The frontend widget sends a short-lived `turnstile_token`;
+`services.turnstile.verify()` checks it with Cloudflare **before** the request
+is validated, stored or emailed. Checks include the expected `TURNSTILE_ACTION`
+and an optional `TURNSTILE_EXPECTED_HOSTNAME`, and tokens are single-use.
+
+Set both `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in production. The
+public key is also injected into the SPA as
+`<meta name="turnstile-site-key">`, so the frontend does not need to be rebuilt
+when only the key changes (it can alternatively be supplied at build time as
+`VITE_TURNSTILE_SITE_KEY`). Leave the keys empty for local development; the
+widget is hidden and verification is skipped. If verification is enabled
+without a secret, requests fail closed rather than being accepted.
+
+See [`docs/SECURITY.md`](../docs/SECURITY.md#hire-talent-bot-protection-cloudflare-turnstile)
+for the full security model and [`docs/DEVELOPMENT_GUIDE.md`](../docs/DEVELOPMENT_GUIDE.md#b10-cloudflare-turnstile-on-the-hire-form)
+for setup steps.
 
 ## Single-service deployment
 
@@ -346,6 +373,7 @@ Public write endpoints (validated, length-capped and per-IP throttled):
 | -------- | ------- |
 | `POST /api/applicants/` | `name`, `email`, `phone`, `choice`, `motivation` |
 | `POST /api/newsletter/` | `email` |
+| `POST /api/services/talent-requests/` | shortlist request fields plus `turnstile_token` (verified first) |
 
 Example:
 

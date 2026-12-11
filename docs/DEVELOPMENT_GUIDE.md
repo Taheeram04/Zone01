@@ -299,6 +299,11 @@ For local development you can leave `VITE_API_BASE_URL` **empty** — the Vite d
 server proxies `/api` to the backend automatically. See
 [Part C](#part-c--run-the-app).
 
+The Hire Talent form's Cloudflare Turnstile widget reads its public site key
+from `VITE_TURNSTILE_SITE_KEY`. You can leave it empty during local development
+(the widget is then hidden); see [B.10](#b10-cloudflare-turnstile-on-the-hire-form)
+for the full setup.
+
 ### B.4 Run the dev server
 
 ```bash
@@ -329,9 +334,11 @@ npm run preview   # serves the built bundle locally (also proxies /api)
 - `src/App.jsx` — the route table (see [B.8](#b8-routes)).
 - `src/components/` — reusable sections and UI (`navbar.jsx`, `hero.jsx`,
   `footer.jsx`, `layout.jsx`, …).
-- `src/pages/` — standalone pages (e.g. `Register.jsx`).
+- `src/pages/` — standalone pages (e.g. `Register.jsx`, `Hire.jsx`).
+- `src/components/turnstile.jsx` — Cloudflare Turnstile widget used by the
+  Hire Talent form; `src/lib/turnstile.js` resolves the public site key.
 - `src/constants.js` — shared values such as `APPLICATION_URL`.
-- `vite.config.js` — plugins (React, Tailwind) and the `/api` proxy.
+- `vite.config.js` — plugins (React, Tailwind, prerender) and the `/api` proxy.
 
 ### B.8 Routes
 
@@ -342,8 +349,14 @@ Defined in `src/App.jsx`:
 | `/` | Home (Hero + Stats + Who can apply + Who is it for + Why our campus) |
 | `/about` | About Us (hero, know us, our model, how to apply, careers) |
 | `/community` | Community (partners hero + staff carousel + news/event/blog/podcast hub) |
+| `/community/news` | All community news |
+| `/community/events` | All community events |
+| `/community/blogs` | All community blogs |
+| `/faq` | FAQs |
+| `/hire` | Hire Talent — service catalogue and employer shortlist form |
+| `/impact` | Our Impact — hero, headline results and geographic reach |
 | `/register` | Standalone registration page |
-| `/impact`, `/hire`, `*` | "Coming soon" placeholder |
+| `/donate`, `*` | "Coming soon" placeholder |
 
 **To add a new page:**
 
@@ -374,6 +387,58 @@ const data = await res.json();
 
 > `VITE_` variables are baked into the bundle at **build time**. Changing them
 > requires a rebuild.
+
+### B.10 Cloudflare Turnstile on the Hire form
+
+The “Request a talent shortlist” form on `/hire` uses Cloudflare Turnstile, a
+privacy-friendly CAPTCHA replacement, to stop automated spam submissions.
+
+**How it works**
+
+1. The frontend renders the widget when a public site key is available. The key
+   comes from `VITE_TURNSTILE_SITE_KEY` at build time, or from the
+   `<meta name="turnstile-site-key">` tag that Django injects into the SPA from
+   `TURNSTILE_SITE_KEY`.
+2. After the visitor solves the challenge, Turnstile returns a short-lived
+   token. The form sends it as `turnstile_token` with the request.
+3. `backend/services/views.py` calls `backend/services/turnstile.py` before
+   validating, storing or emailing anything. The server checks the token with
+   Cloudflare, including the expected action (`talent_request`) and an optional
+   hostname allow-list.
+4. Tokens are single-use. The form blocks submission until a token exists and
+   resets the challenge after a failed request so the visitor can retry.
+
+**Enable it**
+
+1. In the Cloudflare dashboard, open **Turnstile → Add widget** and add the
+   production hostnames.
+2. Set the backend environment:
+
+   ```bash
+   TURNSTILE_SITE_KEY=<public site key>
+   TURNSTILE_SECRET_KEY=<secret key>
+   ```
+
+3. Set the public key for the frontend build. With the single-service
+   Docker/Render image, either inject it at runtime via the backend setting or
+   build with:
+
+   ```bash
+   VITE_TURNSTILE_SITE_KEY=<public site key> make build
+   ```
+
+4. Rebuild/redeploy. Verification is on by default when either backend key is
+   present; a partial configuration fails closed. Set
+   `TURNSTILE_ENABLED=false` only for deliberate local testing.
+
+When no public key is configured the widget is hidden, which keeps local
+development and the test suite working without Cloudflare credentials. The
+backend still fails closed if Turnstile is enabled without a secret.
+
+See [`SECURITY.md`](SECURITY.md#hire-talent-bot-protection-cloudflare-turnstile)
+for the security model and `frontend/src/components/turnstile.jsx`,
+`frontend/src/components/hire-request.jsx` and `backend/services/turnstile.py`
+for the implementation.
 
 ---
 
@@ -597,7 +662,9 @@ against a `postgres:16` service:
 4. `python manage.py collectstatic --noinput`
 5. `python manage.py test`
 
-Keep all five green before pushing.
+Keep all five green before pushing. The Turnstile tests mock the Cloudflare
+verification call, so CI needs no Cloudflare credentials; coverage lives in
+`services/tests_turnstile.py` and `services/tests_talent_requests.py`.
 
 ---
 
@@ -670,6 +737,12 @@ fly launch --no-deploy --copy-config
 fly deploy
 ```
 
+Because nginx serves the frontend in this shape, Django cannot inject the
+Turnstile site key. Add `VITE_TURNSTILE_SITE_KEY` under `[build.args]` in
+`frontend/fly.toml` (or export it before `fly deploy`) so the Hire form renders
+the widget, and keep `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY` in the backend
+Fly secrets.
+
 ### F.3 Deploying an update
 
 ```bash
@@ -688,6 +761,9 @@ cd frontend && fly deploy
   **Frontend status** board checks the right host.
 - Confirm `DJANGO_ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and
   `API_CORS_ALLOWED_ORIGINS` match your domains.
+- Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, add the production
+  hostname to the Cloudflare widget, and submit the Hire Talent form once to
+  confirm the security check succeeds.
 - Hit `/healthz` — it should report `status: ok`.
 
 The full, authoritative deployment walkthrough (media bucket, backups,
@@ -708,6 +784,9 @@ snapshots) lives in `backend/README.md`.
 | Migration drift in CI | Model changed without a migration | `make makemigrations` and commit the file |
 | Deep links 404 in production (e.g. `/about`) | Web server lacks SPA fallback | Serve with the nginx config that does `try_files ... /index.html` |
 | `VITE_` change has no effect | Vite vars are build-time only | Rebuild (`npm run build`) / redeploy |
+| Hire form shows no **Security check** block | No Turnstile public key was available to the frontend | Set `VITE_TURNSTILE_SITE_KEY` and rebuild, or set `TURNSTILE_SITE_KEY` on Django and serve the SPA from Django |
+| Hire form says “The security check could not be verified” | Backend Turnstile secret is missing/mismatched, the action/hostname check failed, or the token expired | Set both `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, keep `TURNSTILE_ACTION=talent_request`, then refresh and retry |
+| Turnstile widget fails to load | Browser blocked `challenges.cloudflare.com`, or the CSP is stale | Allow Cloudflare in the network/adblocker; confirm the deployed CSP includes the Turnstile script/iframe domains |
 
 ---
 
@@ -740,18 +819,28 @@ snapshots) lives in `backend/README.md`.
 | `WHATSAPP_AI_API_KEY` | _(empty)_ | Provider key; empty falls back to the FAQ keyword matcher |
 | `WHATSAPP_AI_BASE_URL` | `https://api.openai.com/v1` | Any OpenAI-compatible `/chat/completions` endpoint |
 | `WHATSAPP_AI_MODEL` | `gpt-4o-mini` | Chat model used for grounded answers |
+| `TURNSTILE_SITE_KEY` | _(empty)_ | Cloudflare Turnstile public key for the Hire Talent form; also exposed to the SPA through a meta tag |
+| `TURNSTILE_SECRET_KEY` | _(empty)_ | Turnstile secret; set together with the site key |
+| `TURNSTILE_ENABLED` | `true` when either key is set | Force Turnstile verification on/off; a partial configuration fails closed |
+| `TURNSTILE_ACTION` | `talent_request` | Expected widget action; tokens with another action are rejected |
+| `TURNSTILE_EXPECTED_HOSTNAME` | _(empty)_ | Optional hostname allow-list for tokens |
+| `TURNSTILE_VERIFY_URL` | Cloudflare `siteverify` URL | Override for tests or a proxy |
+| `TURNSTILE_TIMEOUT` | `5` | Seconds to wait for Cloudflare verification |
 
 ### Frontend (`frontend/.env`)
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `VITE_API_BASE_URL` | _(empty)_ | Backend origin; empty uses the dev proxy / same-origin build |
+| `VITE_TURNSTILE_SITE_KEY` | _(empty)_ | Cloudflare Turnstile public site key; empty hides the widget (Django can inject the key instead) |
 
 ---
 
 ## Appendix B — API reference
 
-Base path `/api/`. All endpoints are **read-only `GET`** and controlled by CORS.
+Base path `/api/`. Public reads are **`GET`** and controlled by CORS. Three
+public write endpoints accept validated, throttled **`POST`** requests (see
+[public write endpoints](#public-write-endpoints)).
 
 | Endpoint | Returns |
 | -------- | ------- |
@@ -774,6 +863,37 @@ Example:
 
 ```bash
 curl http://localhost:8000/api/content/
+```
+
+### Public write endpoints
+
+These are unauthenticated, so they validate and length-cap every field, reject
+control characters, and apply a per-IP throttle.
+
+| Endpoint | Accepts | Notes |
+| -------- | ------- | ----- |
+| `POST /api/applicants/` | `name`, `email`, `phone`, `choice`, `motivation` | Duplicate email addresses are rejected; throttled at `20/hour` |
+| `POST /api/newsletter/` | `email` | Stored lower-cased; throttled at `30/hour` |
+| `POST /api/services/talent-requests/` | `name`, `organisation`, `email`, `roles`, `skills`, `people`, `employment`, `arrangement`, `start_date`, `notes`, `turnstile_token` | Hire Talent shortlist request; the Turnstile token is verified first; throttled at `10/hour` |
+
+When Turnstile is enabled, the talent-request body must include the token from
+the widget (or the request is rejected with a `turnstile` field error):
+
+```bash
+curl -X POST http://localhost:8000/api/services/talent-requests/ \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "Amina Otieno",
+    "organisation": "Acme Kenya",
+    "email": "amina@acme.example",
+    "roles": "Backend engineer",
+    "skills": "Go, PostgreSQL",
+    "people": 2,
+    "employment": "Full-time employment",
+    "arrangement": "Hybrid",
+    "notes": "Two senior engineers for a new team.",
+    "turnstile_token": "<token returned by the widget>"
+  }'
 ```
 
 Non-API operational endpoint:

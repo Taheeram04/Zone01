@@ -5,6 +5,7 @@ import hashlib
 import logging
 import re
 import time
+from html import escape
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -143,6 +144,21 @@ def frontend_status(request):
     return render(request, "admin/frontend_status.html", context)
 
 
+def _inject_runtime_config(html):
+    """Add public runtime settings to the SPA without rebuilding the bundle.
+
+    The Turnstile site key is public, but baking it into the JS bundle would
+    require a separate build per environment. A meta tag lets the same image
+    work locally, on Render and on a custom domain as long as the backend has
+    ``TURNSTILE_SITE_KEY`` set.
+    """
+    site_key = (getattr(settings, "TURNSTILE_SITE_KEY", "") or "").strip()
+    if not site_key or "</head>" not in html:
+        return html
+    meta = f'<meta name="turnstile-site-key" content="{escape(site_key, quote=True)}">'
+    return html.replace("</head>", f"    {meta}\n  </head>", 1)
+
+
 def _content_security_policy(html):
     """CSP for the SPA, allowing the inline JSON-LD block by its hash.
 
@@ -160,13 +176,15 @@ def _content_security_policy(html):
         "default-src 'self'; "
         "base-uri 'self'; "
         "object-src 'none'; "
-        f"script-src 'self'{hash_part}; "
+        f"script-src 'self' https://challenges.cloudflare.com{hash_part}; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob: https:; "
         "font-src 'self' data:; "
         "media-src 'self' blob:; "
         "connect-src 'self' https:; "
         "worker-src 'self' blob:; "
+        # Turnstile renders its challenge in a Cloudflare-hosted iframe.
+        "frame-src 'self' https://challenges.cloudflare.com; "
         "frame-ancestors 'self'; "
         "form-action 'self' mailto:"
     )
@@ -192,6 +210,7 @@ def spa(request, path=""):
             "Frontend build not found. Run `make frontend` (or build the "
             "frontend with VITE_BASE=/static/) and try again."
         ) from None
+    html = _inject_runtime_config(html)
     response = HttpResponse(html, content_type="text/html")
     response["Content-Security-Policy"] = _content_security_policy(html)
     return response

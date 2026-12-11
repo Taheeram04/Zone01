@@ -522,6 +522,32 @@ REST_FRAMEWORK = {
     },
 }
 
+# ---------------------------------------------------------------------------
+# Cloudflare Turnstile (Hire Talent form)
+# ---------------------------------------------------------------------------
+# Set both keys in production. The public site key is also baked into the React
+# build as VITE_TURNSTILE_SITE_KEY; the secret stays server-side. Setting either
+# key turns verification on (a partial configuration fails closed); set
+# TURNSTILE_ENABLED=false for local testing.
+TURNSTILE_SITE_KEY = env("TURNSTILE_SITE_KEY", default="")
+TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="")
+# A partially configured deployment (only one key set) must fail closed rather
+# than silently skipping verification. Both keys empty means "offline/local".
+TURNSTILE_ENABLED = env.bool(
+    "TURNSTILE_ENABLED",
+    default=bool(TURNSTILE_SITE_KEY or TURNSTILE_SECRET_KEY),
+)
+TURNSTILE_VERIFY_URL = env(
+    "TURNSTILE_VERIFY_URL",
+    default="https://challenges.cloudflare.com/turnstile/v0/siteverify",
+)
+TURNSTILE_TIMEOUT = env.float("TURNSTILE_TIMEOUT", default=5.0)
+# The widget sets this action; checking it prevents a token minted for another
+# form/site from being replayed here.
+TURNSTILE_ACTION = env("TURNSTILE_ACTION", default="talent_request")
+# Optional: reject tokens issued for a different hostname (useful when the
+# same site key is shared by staging and production).
+TURNSTILE_EXPECTED_HOSTNAME = env("TURNSTILE_EXPECTED_HOSTNAME", default="")
 
 # Where the *Hire Talent* shortlist form emails new requests. Every request is
 # also stored in the admin, so a mail outage does not lose it.

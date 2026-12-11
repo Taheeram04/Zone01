@@ -256,11 +256,11 @@ class FrontendStatusTests(TestCase):
 
 
 class SpaServingTests(TestCase):
-    def _built_index(self):
+    def _built_index(self, body='<div id="root">spa</div>'):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
         index = Path(directory) / "index.html"
-        index.write_text('<div id="root">spa</div>', encoding="utf-8")
+        index.write_text(f"<html><head></head><body>{body}</body></html>", encoding="utf-8")
         return index
 
     def test_serves_index_for_root_and_client_routes(self):
@@ -273,6 +273,28 @@ class SpaServingTests(TestCase):
         self.assertContains(root, 'id="root"')
         self.assertEqual(deep.status_code, 200)
         self.assertContains(deep, 'id="root"')
+
+    def test_injects_public_turnstile_site_key_into_the_page(self):
+        with override_settings(
+            FRONTEND_INDEX=self._built_index(),
+            TURNSTILE_SITE_KEY='site-key" onclick="alert(1)',
+        ):
+            response = self.client.get("/")
+
+        self.assertContains(
+            response,
+            'name="turnstile-site-key" content="site-key&quot; onclick=&quot;alert(1)"',
+            html=False,
+        )
+        self.assertNotContains(response, 'content="site-key" onclick="alert(1)"')
+
+    def test_csp_allows_the_turnstile_script_and_iframe(self):
+        with override_settings(FRONTEND_INDEX=self._built_index()):
+            response = self.client.get("/")
+
+        csp = response["Content-Security-Policy"]
+        self.assertIn("script-src 'self' https://challenges.cloudflare.com", csp)
+        self.assertIn("frame-src 'self' https://challenges.cloudflare.com", csp)
 
     def test_missing_build_returns_404(self):
         with override_settings(FRONTEND_INDEX=Path("/nonexistent/index.html")):

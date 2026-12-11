@@ -3,7 +3,7 @@
 from unittest.mock import patch
 
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -104,3 +104,58 @@ class TalentRequestApiTests(TestCase):
             TalentRequest.objects.get().notes,
             "'; DROP TABLE services_talentrequest; --",
         )
+
+
+@override_settings(
+    TURNSTILE_ENABLED=True,
+    TURNSTILE_SECRET_KEY="test-secret",
+    TURNSTILE_ACTION="talent_request",
+)
+class TalentRequestTurnstileTests(TestCase):
+    """When Turnstile is on, every shortlist request must carry a valid token."""
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.url = reverse("services_api:talent-request-create")
+        self.payload = {
+            "name": "Amina Otieno",
+            "organisation": "Acme Kenya",
+            "email": "amina@acme.example",
+            "roles": "Backend engineer",
+            "skills": "Go, PostgreSQL",
+            "people": 2,
+            "employment": "Full-time employment",
+            "arrangement": "Hybrid",
+            "notes": "Two senior engineers for a new team.",
+        }
+
+    def _post(self, **overrides):
+        return self.client.post(self.url, {**self.payload, **overrides}, format="json")
+
+    def test_missing_token_is_rejected_before_storage_or_email(self):
+        with patch("services.views.send_mail") as send_mail:
+            response = self._post()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("turnstile", response.data["errors"])
+        self.assertEqual(TalentRequest.objects.count(), 0)
+        send_mail.assert_not_called()
+
+    @patch("services.views.turnstile.verify", return_value=False)
+    def test_failed_verification_is_rejected(self, verify):
+        response = self._post(turnstile_token="bad-token")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("turnstile", response.data["errors"])
+        verify.assert_called_once()
+        self.assertEqual(TalentRequest.objects.count(), 0)
+
+    @patch("services.views.send_mail", return_value=1)
+    @patch("services.views.turnstile.verify", return_value=True)
+    def test_valid_token_allows_the_request(self, verify, _send_mail):
+        response = self._post(turnstile_token="good-token")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(TalentRequest.objects.count(), 1)
+        verify.assert_called_once_with("good-token", "127.0.0.1")
