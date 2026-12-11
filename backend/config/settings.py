@@ -27,6 +27,9 @@ INSECURE_SECRET_KEYS = {
     "insecure-development-key",
     "insecure-compose-key-change-me",
     "change-me-in-production",
+    # Legacy local-compose fallback; kept blocked so an old .env or compose
+    # file cannot silently start a production-mode process with it.
+    "local-compose-development-key-not-for-production-0123456789",
 }
 if not DEBUG and SECRET_KEY in INSECURE_SECRET_KEYS:
     raise ImproperlyConfigured(
@@ -34,6 +37,62 @@ if not DEBUG and SECRET_KEY in INSECURE_SECRET_KEYS:
     )
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
 APP_VERSION = env("APP_VERSION", default="dev")
+
+# ---------------------------------------------------------------------------
+# Admin hardening
+# ---------------------------------------------------------------------------
+# Mount the admin on a non-default path in production. Hiding a URL is not a
+# replacement for authentication, but it removes the endless automated probes
+# and credential-stuffing noise aimed at /admin/. Set DJANGO_ADMIN_PATH to a
+# long, unguessable value (no spaces or slashes at the edges).
+ADMIN_URL_PATH = env("DJANGO_ADMIN_PATH", default="admin").strip().strip("/")
+_ADMIN_RESERVED_PREFIXES = {
+    "api",
+    "static",
+    "media",
+    "filer",
+    "jsi18n",
+    "webhooks",
+    "healthz",
+    "robots.txt",
+    "sitemap.xml",
+}
+if (
+    not ADMIN_URL_PATH
+    or any(char.isspace() for char in ADMIN_URL_PATH)
+    or any(part in {"", ".", ".."} for part in ADMIN_URL_PATH.split("/"))
+    or ADMIN_URL_PATH.split("/")[0] in _ADMIN_RESERVED_PREFIXES
+):
+    raise ImproperlyConfigured(
+        "DJANGO_ADMIN_PATH must be a URL-safe path without leading/trailing "
+        "slashes, whitespace, '.' or '..' segments, and must not start with a "
+        "reserved prefix (api, static, media, filer, jsi18n, webhooks, ...)."
+    )
+
+# When the admin has moved, the old /admin/ prefix becomes a decoy login page
+# that records probes instead of exposing the real admin. Keep the decoy at the
+# conventional path (or choose another one); it is disabled automatically when
+# it would overlap with the real admin.
+ADMIN_HONEYPOT_PATH = env("DJANGO_ADMIN_HONEYPOT_PATH", default="admin").strip().strip("/")
+ADMIN_HONEYPOT_ENABLED = env.bool(
+    "DJANGO_ADMIN_HONEYPOT",
+    default=bool(
+        ADMIN_HONEYPOT_PATH
+        and ADMIN_HONEYPOT_PATH != ADMIN_URL_PATH
+        and not ADMIN_URL_PATH.startswith(f"{ADMIN_HONEYPOT_PATH}/")
+    ),
+)
+
+# Two-factor authentication for staff/admin accounts. It defaults on outside
+# DEBUG (tests and local development run with DEBUG=true). Set
+# DJANGO_ADMIN_2FA=false only as a deliberate, temporary break-glass decision.
+ADMIN_2FA_ENABLED = env.bool("DJANGO_ADMIN_2FA", default=not DEBUG)
+
+# Render/Fly terminate TLS one hop in front of Django. Use the right-most
+# X-Forwarded-For entry (the address the edge proxy saw) so a client cannot
+# spoof the first entry to bypass per-IP throttles. Set to 0 when Django is
+# exposed directly and no proxy forwards client addresses.
+NUM_PROXIES = env.int("NUM_PROXIES", default=1)
 
 # Full origins (scheme + host) trusted for CSRF, e.g. https://zone01-api.fly.dev.
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
@@ -58,25 +117,77 @@ USE_X_FORWARDED_HOST = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
-# Force HTTPS in production (set DJANGO_SECURE_SSL_REDIRECT=true in the hosting
-# environment). It defaults to false so local HTTP development and the test
-# suite work unchanged. Health checks are exempt so an HTTP probe behind the
+# Force HTTPS whenever DEBUG is off; local development (DEBUG=true) and the
+# test suite keep working over plain HTTP. Set DJANGO_SECURE_SSL_REDIRECT=false
+# only for a non-DEBUG stack that is intentionally HTTP-only (such as the local
+# docker-compose file). Health checks are exempt so an HTTP probe behind the
 # proxy cannot enter a redirect loop.
-SECURE_SSL_REDIRECT = env.bool("DJANGO_SECURE_SSL_REDIRECT", default=False)
+SECURE_SSL_REDIRECT = env.bool("DJANGO_SECURE_SSL_REDIRECT", default=not DEBUG)
 SECURE_REDIRECT_EXEMPT = [r"^healthz$"]
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
 SECURE_HSTS_PRELOAD = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SECURE = not DEBUG
 # Keep the admin session/CSRF cookies off cross-site requests. This also protects
 # the CSRF-exempt editor upload endpoint.
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
+# Browser features this site does not use. Restricting them reduces the impact
+# of any future script injection; media/autoplay stay available to the SPA.
+PERMISSIONS_POLICY = env(
+    "PERMISSIONS_POLICY",
+    default=(
+        "accelerometer=(), autoplay=(self), camera=(), display-capture=(), "
+        "encrypted-media=(self), fullscreen=(self), geolocation=(), gyroscope=(), "
+        "magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(self), "
+        "publickey-credentials-get=(self), screen-wake-lock=(), usb=(), xr-spatial-tracking=()"
+    ),
+)
 
-# Simple per-IP lockout for failed admin logins (see core.middleware).
+# Simple per-IP lockout for failed admin/2FA logins (see core.middleware).
 ADMIN_LOGIN_MAX_ATTEMPTS = env.int("ADMIN_LOGIN_MAX_ATTEMPTS", default=10)
 ADMIN_LOGIN_LOCKOUT_SECONDS = env.int("ADMIN_LOGIN_LOCKOUT_SECONDS", default=300)
+ADMIN_LOGIN_RATE_LIMIT_PATHS = [
+    # The admin login redirects to the two-factor login when 2FA is enabled,
+    # but keep both paths covered so the protection survives either mode.
+    f"/{ADMIN_URL_PATH}/login/",
+    f"/{ADMIN_URL_PATH}/account/login/",
+]
+
+# Paths an authenticated but not-yet-OTP-verified staff user may still reach
+# (the 2FA setup/login flow and static assets its pages need).
+ADMIN_OTP_EXEMPT_PREFIXES = [
+    f"/{ADMIN_URL_PATH}/account/",
+    f"/{ADMIN_URL_PATH}/login/",
+    f"/{ADMIN_URL_PATH}/logout/",
+    f"/{ADMIN_URL_PATH}/password_reset/",
+    "/static/",
+    "/media/",
+    "/filer/",
+    "/jsi18n/",
+    "/webhooks/",
+    "/healthz",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/favicon.ico",
+]
+
+# Two-factor login flow. The custom admin site chosen in config.admin_site
+# redirects unverified staff to LOGIN_URL, and two_factor handles the TOTP
+# challenge. The setup/login URLs are mounted under the same hidden admin
+# prefix in config.urls.
+LOGIN_URL = "two_factor:login" if ADMIN_2FA_ENABLED else "admin:login"
+LOGIN_REDIRECT_URL = "admin:index"
+LOGOUT_REDIRECT_URL = "two_factor:login" if ADMIN_2FA_ENABLED else "admin:login"
+TWO_FACTOR_PATCH_ADMIN = False  # AdminSiteOTPRequired already enforces this.
+TWO_FACTOR_LOGIN_TIMEOUT = env.int("TWO_FACTOR_LOGIN_TIMEOUT", default=600)
+TWO_FACTOR_REMEMBER_COOKIE_SECURE = not DEBUG
+TWO_FACTOR_REMEMBER_COOKIE_HTTPONLY = True
+TWO_FACTOR_REMEMBER_COOKIE_SAMESITE = "Lax"
+# Shown by authenticator apps when an editor enrols their device.
+OTP_TOTP_ISSUER = env("OTP_TOTP_ISSUER", default="Zone01 CMS")
 
 # Cap request bodies that are kept in memory (JSON/form data, not file uploads).
 # Public endpoints only need small payloads; this stops a single request from
@@ -88,8 +199,14 @@ INSTALLED_APPS = [
     "djangocms_simple_admin_style",
     "corsheaders",
     "rest_framework",
-    "django.contrib.admin",
+    # Custom admin site: enforces OTP-verified staff when ADMIN_2FA_ENABLED.
+    "config.apps.Zone01AdminConfig",
     "django.contrib.auth",
+    # Two-factor authentication for the admin (TOTP + backup codes).
+    "django_otp",
+    "django_otp.plugins.otp_totp",
+    "django_otp.plugins.otp_static",
+    "two_factor",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
@@ -142,7 +259,10 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    # Rate-limit failed admin logins before authentication runs.
+    # Add Permissions-Policy and other browser-hardening headers to every
+    # response (including the API and admin).
+    "core.middleware.SecurityHeadersMiddleware",
+    # Rate-limit failed admin/2FA logins before authentication runs.
     "core.middleware.AdminLoginRateLimitMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -151,6 +271,10 @@ MIDDLEWARE = [
     "core.middleware.ApiNoCacheMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Populate request.user.otp_device/is_verified(), then block staff users
+    # who have not completed 2FA from the admin, CMS toolbar and site.
+    "django_otp.middleware.OTPMiddleware",
+    "core.middleware.AdminOTPEnforcementMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "cms.middleware.user.CurrentUserMiddleware",
@@ -202,7 +326,12 @@ DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        # Admin accounts protect the whole CMS, so require more than Django's
+        # 8-character default.
+        "OPTIONS": {"min_length": 12},
+    },
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
@@ -275,9 +404,24 @@ CMS_CONFIRM_VERSION4 = True
 SITE_ID = 1
 CMS_TEMPLATES = (("base.html", _("Standard")),)
 CMS_PERMISSION = True
+# django CMS 5.0.13 has an open advisory (GHSA-m7hp-ffpv-6jhv) for the
+# per-site permission cache on multi-site installs; no patched 5.0.x release
+# exists yet. This project is single-site, but disabling the permission cache
+# removes the cross-site cache reuse entirely at a small query cost.
+CMS_CACHE_DURATIONS = {
+    "menus": 60 * 60,
+    "content": 60,
+    "permissions": 0,
+}
 # SAMEORIGIN (not DENY) because the django CMS toolbar uses a same-origin
 # sideframe for editing. Cross-origin framing is still blocked.
 X_FRAME_OPTIONS = "SAMEORIGIN"
+# django CMS stores the per-page choice as an integer:
+# 0=inherit, 1=DENY, 2=SAMEORIGIN, 3=ALLOW. Pin new pages to SAMEORIGIN.
+CMS_DEFAULT_X_FRAME_OPTIONS = 2
+# Never render the editing toolbar to anonymous visitors, even when they add
+# ?edit to a URL. Staff must authenticate (and pass 2FA when enabled) first.
+CMS_TOOLBAR_ANONYMOUS_ON = False
 TEXT_INLINE_EDITING = True
 DJANGOCMS_VERSIONING_ALLOW_DELETING_VERSIONS = True
 
@@ -314,8 +458,8 @@ COMMUNITY_POST_EDITOR = {
         "12/12px;14/14px;16/16px;18/18px;20/20px;24/24px;28/28px;32/32px;36/36px;48/48px"
     ),
     # Let editors upload from their computer instead of pasting a URL.
-    "filebrowserUploadUrl": "/admin/community-upload/?type=file",
-    "filebrowserImageUploadUrl": "/admin/community-upload/?type=image",
+    "filebrowserUploadUrl": f"/{ADMIN_URL_PATH}/community-upload/?type=file",
+    "filebrowserImageUploadUrl": f"/{ADMIN_URL_PATH}/community-upload/?type=image",
     "filebrowserUploadMethod": "xhr",
     "height": 420,
 }
@@ -377,6 +521,7 @@ REST_FRAMEWORK = {
         "talent_requests": API_THROTTLE_TALENT_REQUESTS,
     },
 }
+
 
 # Where the *Hire Talent* shortlist form emails new requests. Every request is
 # also stored in the admin, so a mail outage does not lose it.

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import logging
 import re
 import time
 from urllib.error import HTTPError, URLError
@@ -15,9 +16,13 @@ from django.db.utils import OperationalError
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_GET
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_http_methods
 
+from core.middleware import get_client_ip
 from core.models import FrontendPage
+
+logger = logging.getLogger(__name__)
 
 
 @require_GET
@@ -35,6 +40,43 @@ def health(request):
         "version": settings.APP_VERSION,
     }
     return JsonResponse(payload, status=200 if database_ok else 503)
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def admin_honeypot(request):
+    """Fake admin login served from the conventional path after the admin moves.
+
+    It deliberately looks like the real login form so automated probes keep
+    posting credentials here, but it never authenticates anyone, stores no
+    password, and never links to the live admin. Every attempt is logged with
+    the client IP so operators can spot a campaign early.
+    """
+    if request.method == "POST":
+        # Never log request.POST as a whole: it contains the submitted password.
+        username = ""
+        try:
+            username = (request.POST.get("username") or "")[:150]
+        except (AttributeError, TypeError):
+            pass
+        logger.warning(
+            "Admin honeypot probe from %s at %s (username=%r)",
+            get_client_ip(request),
+            request.path,
+            username,
+        )
+
+    response = render(
+        request,
+        "admin/honeypot_login.html",
+        {
+            "submitted": request.method == "POST",
+            "next": request.GET.get("next", ""),
+        },
+    )
+    response["Cache-Control"] = "no-store"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 def build_page_url(base_url, path):
