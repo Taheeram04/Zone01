@@ -32,9 +32,11 @@ indexes declared with :class:`core.indexes.GinTrigramIndex`.
 """
 
 import datetime
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from djangocms_text.fields import HTMLField
@@ -51,6 +53,35 @@ PISCINE_START_TIME = datetime.time(9, 0)
 def current_year():
     """Return the current year for date-based model defaults."""
     return timezone.now().year
+
+
+#: Schemes safe to place in an ``href``. Values like ``javascript:`` or
+#: ``data:`` would let an editor (or a compromised editor account) run script
+#: when a visitor clicks a CMS-managed link.
+SAFE_LINK_SCHEMES = {"http", "https", "mailto", "tel"}
+
+
+def validate_safe_url(value):
+    """Allow internal paths, fragment links and known-safe URL schemes only."""
+    value = (value or "").strip()
+    if not value:
+        return
+    if any(char in value for char in "\x00\r\n\t "):
+        raise ValidationError("Links cannot contain whitespace or control characters.")
+    if value.startswith("#"):
+        return
+    if value.startswith("/") and not value.startswith("//"):
+        return
+
+    parsed = urlparse(value)
+    scheme = (parsed.scheme or "").lower()
+    if scheme in {"http", "https"} and parsed.netloc:
+        return
+    if scheme in {"mailto", "tel"} and parsed.path:
+        return
+    raise ValidationError(
+        "Use a path starting with / (e.g. /hire), a #fragment, or an http(s), mailto or tel URL."
+    )
 
 
 class OrderedContent(models.Model):
@@ -617,6 +648,7 @@ class SiteLink(OrderedContent):
     label = models.CharField(max_length=100)
     url = models.CharField(
         max_length=500,
+        validators=[validate_safe_url],
         help_text="Internal path (e.g. /about) or a full external URL (https://...).",
     )
     is_active = models.BooleanField(default=True, help_text="Uncheck to hide from the website.")
@@ -873,6 +905,7 @@ class PageSection(models.Model):
     cta_url = models.CharField(
         max_length=500,
         blank=True,
+        validators=[validate_safe_url],
         help_text="Optional button target: a path (/hire-talent) or full URL.",
     )
     order = models.PositiveIntegerField(
@@ -969,3 +1002,43 @@ class FaqItem(OrderedContent):
     def answer_for(self, language: str) -> str:
         """Return the answer in ``language``, falling back to the default answer."""
         return self.translation_for(language).get("answer") or self.answer
+
+
+class NewsletterSubscriber(models.Model):
+    """An email address that asked to join the Zone01 community list.
+
+    Addresses are normalised to lower case by the API before saving so the
+    unique constraint also prevents case-only duplicates. The table never stores
+    anything the visitor did not type (no request bodies, headers or scripts),
+    and the field is capped at the standard 254-character email length.
+    """
+
+    email = models.EmailField(
+        max_length=254,
+        unique=True,
+        help_text="The subscriber's email address.",
+    )
+    source = models.CharField(
+        max_length=32,
+        default="footer",
+        blank=True,
+        help_text="Where the sign-up came from (e.g. footer).",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text="Uncheck to stop sending this address the community newsletter.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "newsletter subscriber"
+        verbose_name_plural = "newsletter subscribers"
+        indexes = [
+            # Keeps the admin's default (trigram) search index-backed.
+            GinTrigramIndex(fields=["email"], name="newsletter_email_trgm"),
+        ]
+
+    def __str__(self):
+        return self.email

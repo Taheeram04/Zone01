@@ -254,8 +254,9 @@ class PiscineDateBulkAddForm(forms.Form):
             return ""
         try:
             return template.format(n=index)
-        except (KeyError, IndexError, ValueError):
-            # A stray brace should not block the whole import; keep the text.
+        except (AttributeError, KeyError, IndexError, ValueError):
+            # A stray brace or attribute should not block the whole import;
+            # keep the label text instead.
             return template
 
     def save(self):
