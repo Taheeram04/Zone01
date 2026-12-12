@@ -26,12 +26,13 @@ services:
       dockerfile: Dockerfile
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/zone01
-      # Local development defaults. Set DJANGO_SECRET_KEY in the environment
-      # (or a root .env) before exposing this compose stack to anyone else.
+      # This stack runs with DEBUG=false, so it refuses to start with a default
+      # secret. Set DJANGO_SECRET_KEY in the environment (or a root .env) first,
+      # e.g. `DJANGO_SECRET_KEY=$(openssl rand -base64 48) docker compose up`.
       DJANGO_DEBUG: "false"
       # Local compose serves plain HTTP on :8000; do not redirect to HTTPS.
       DJANGO_SECURE_SSL_REDIRECT: "false"
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-compose-development-key-not-for-production-0123456789}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY before starting the compose stack}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8000}

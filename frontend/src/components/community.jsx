@@ -1,6 +1,7 @@
 // components/community.jsx
 import { useReducedMotion } from 'framer-motion';
-import communityHeroVideo from "../assets/Bocal's.webm";
+import communityHeroVideoWebm from "../assets/Bocal's.webm";
+import communityHeroVideoMp4 from "../assets/Bocal's.mp4";
 import communityHeroPoster from '../assets/community-hero-poster.webp';
 
 /**
@@ -39,7 +40,10 @@ const Community = () => {
           controlsList="nodownload noplaybackrate noremoteplayback"
           aria-hidden="true"
         >
-          <source src={communityHeroVideo} type="video/webm" />
+          {/* WebM (VP9) is smaller; MP4/H.264 keeps the hero working on
+              browsers that do not support VP9, including older iOS Safari. */}
+          <source src={communityHeroVideoWebm} type="video/webm" />
+          <source src={communityHeroVideoMp4} type="video/mp4" />
         </video>
       )}
 
