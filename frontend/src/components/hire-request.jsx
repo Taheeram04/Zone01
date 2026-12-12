@@ -1,5 +1,5 @@
 // components/hire-request.jsx
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ArrowRight,
   BadgeCheck,
@@ -11,10 +11,13 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { Container } from './layout.jsx';
+import Turnstile from './turnstile.jsx';
 import { HIRE_EMAIL, hireWhatsAppUrl } from '../constants.js';
 import { EMPLOYMENT_TYPES, WORK_ARRANGEMENTS } from './hire.data.js';
+import { getTurnstileSiteKey } from '../lib/turnstile.js';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+const TURNSTILE_SITE_KEY = getTurnstileSiteKey();
 
 const EMPTY_FORM = {
   name: '',
@@ -177,6 +180,36 @@ const HireRequest = () => {
   const [status, setStatus] = useState('idle'); // idle | submitting | sent | error
   const [submitError, setSubmitError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileError, setTurnstileError] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
+
+  const handleTurnstileToken = useCallback((token) => {
+    setTurnstileToken(token);
+    setTurnstileError('');
+    setErrors((previous) => {
+      if (!previous.turnstile) return previous;
+      const next = { ...previous };
+      delete next.turnstile;
+      return next;
+    });
+  }, []);
+
+  const handleTurnstileExpire = useCallback(() => {
+    setTurnstileToken('');
+  }, []);
+
+  const handleTurnstileError = useCallback(() => {
+    setTurnstileToken('');
+    setTurnstileError(
+      'The security check could not load. Please refresh the page and try again.',
+    );
+  }, []);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken('');
+    setTurnstileReset((previous) => previous + 1);
+  }, []);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -206,12 +239,15 @@ const HireRequest = () => {
     if (status === 'submitting') return;
 
     const nextErrors = validate(form);
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      nextErrors.turnstile = 'Please complete the security check.';
+    }
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
       setStatus('idle');
       setSubmitError('');
-      const firstField = Object.keys(nextErrors)[0];
-      document.getElementById(`employer-${firstField}`)?.focus();
+      const firstField = Object.keys(nextErrors).find((field) => field !== 'turnstile');
+      if (firstField) document.getElementById(`employer-${firstField}`)?.focus();
       return;
     }
 
@@ -234,6 +270,7 @@ const HireRequest = () => {
           arrangement: form.arrangement,
           start_date: form.startDate || null,
           notes: form.notes.trim(),
+          turnstile_token: turnstileToken,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -241,6 +278,7 @@ const HireRequest = () => {
       if (response.status === 429) {
         setStatus('error');
         setSubmitError('Too many requests. Please try again later.');
+        resetTurnstile();
         return;
       }
       if (!response.ok) {
@@ -250,9 +288,15 @@ const HireRequest = () => {
             Array.isArray(messages) ? messages.join(' ') : String(messages),
           ]),
         );
+        if (fieldErrors.turnstile) {
+          setTurnstileError(fieldErrors.turnstile);
+        }
         if (Object.keys(fieldErrors).length) setErrors(fieldErrors);
         setStatus('error');
         setSubmitError('We could not send your request. Please check the details and try again.');
+        // Turnstile tokens are single-use; any failed submission needs a fresh
+        // challenge before the visitor can retry.
+        resetTurnstile();
         return;
       }
 
@@ -260,6 +304,7 @@ const HireRequest = () => {
     } catch {
       setStatus('error');
       setSubmitError('Network error. Please try again or email us directly.');
+      resetTurnstile();
     }
   };
 
@@ -280,6 +325,9 @@ const HireRequest = () => {
     setStatus('idle');
     setSubmitError('');
     setCopied(false);
+    setTurnstileToken('');
+    setTurnstileError('');
+    setTurnstileReset((previous) => previous + 1);
   };
 
   return (
@@ -637,6 +685,32 @@ const HireRequest = () => {
                     </Field>
                   </div>
                 </div>
+
+                {TURNSTILE_SITE_KEY && (
+                  <div className="mt-5">
+                    <p className="mb-2 font-mono text-body-s uppercase tracking-[0.12em] text-secondary/70">
+                      Security check
+                    </p>
+                    <div className="overflow-hidden rounded-lg border border-secondary/15 bg-white p-3">
+                      <Turnstile
+                        action="talent_request"
+                        onToken={handleTurnstileToken}
+                        onExpire={handleTurnstileExpire}
+                        onError={handleTurnstileError}
+                        resetSignal={turnstileReset}
+                      />
+                    </div>
+                    {(turnstileError || errors.turnstile) && (
+                      <p
+                        id="employer-turnstile-error"
+                        role="alert"
+                        className="mt-1.5 font-sans text-xs text-red-600"
+                      >
+                        {turnstileError || errors.turnstile}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {Object.keys(errors).length > 0 && (
                   <p
