@@ -29,6 +29,7 @@ from content.models import (
     CommunityStream,
     FaqCategory,
     ImpactUpdate,
+    JobPost,
     NewsUpdate,
     Page,
     Partner,
@@ -114,6 +115,33 @@ def serialize_impact(request, item):
 def _split_csv(value):
     """Split a comma-separated editor field into a clean list."""
     return [part.strip() for part in (value or "").split(",") if part.strip()]
+
+
+def serialize_job(request, job):
+    return {
+        "id": job.id,
+        "slug": job.slug,
+        "eyebrow": job.eyebrow,
+        "headline": job.headline,
+        "title": job.title,
+        "location": job.location,
+        "employment_type": job.get_employment_type_display() if job.employment_type else "",
+        "summary": job.summary,
+        "about": job.about,
+        "responsibilities": job.responsibilities,
+        "requirements": job.requirements,
+        "why_join": job.why_join,
+        "how_to_apply": job.how_to_apply,
+        "apply_email": job.apply_email,
+        "subject_line": job.email_subject,
+        "application_deadline": (
+            job.application_deadline.isoformat() if job.application_deadline else None
+        ),
+        "website_url": job.website_url or None,
+        "info_email": job.info_email or None,
+        "published_at": job.published_at.isoformat() if job.published_at else None,
+        "order": job.order,
+    }
 
 
 def serialize_report(request, item):
@@ -332,10 +360,23 @@ def impact_list(request):
     return JsonResponse({"results": [serialize_impact(request, i) for i in impact]})
 
 
+def _published_reports():
+    """Published reports, newest year first and editor order within each year."""
+    return Report.objects.filter(is_published=True).order_by(
+        "-year", "order", "-published_at", "id"
+    )
+
+
 @require_GET
 def report_list(request):
-    reports = Report.objects.filter(is_published=True)
+    reports = _published_reports()
     return JsonResponse({"results": [serialize_report(request, r) for r in reports]})
+
+
+@require_GET
+def job_list(request):
+    jobs = JobPost.objects.filter(is_published=True)
+    return JsonResponse({"results": [serialize_job(request, j) for j in jobs]})
 
 
 @require_GET
@@ -401,9 +442,8 @@ def content_index(request):
             "impact": [
                 serialize_impact(request, i) for i in ImpactUpdate.objects.filter(is_published=True)
             ],
-            "reports": [
-                serialize_report(request, r) for r in Report.objects.filter(is_published=True)
-            ],
+            "reports": [serialize_report(request, r) for r in _published_reports()],
+            "jobs": [serialize_job(request, j) for j in JobPost.objects.filter(is_published=True)],
             "projects": [
                 serialize_project(request, p)
                 for p in Project.objects.filter(is_active=True).prefetch_related("gallery")
