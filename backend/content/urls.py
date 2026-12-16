@@ -18,6 +18,7 @@ urlpatterns = [
     path("news/", api.news_list, name="news-list"),
     path("impact/", api.impact_list, name="impact-list"),
     path("reports/", api.report_list, name="report-list"),
+    path("jobs/", api.job_list, name="job-list"),
     path("projects/", api.project_list, name="project-list"),
     path("community/", api.community_list, name="community-list"),
     path("links/", api.link_list, name="link-list"),

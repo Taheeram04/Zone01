@@ -291,6 +291,120 @@ class Report(OrderedContent):
         return self.title
 
 
+class JobPost(OrderedContent):
+    """A job opportunity shown in the Careers page "Job Applications" section.
+
+    Editors create, edit and delete vacancies from the Django admin. Only
+    published rows are exposed by the public API, so unpublishing or deleting
+    a post removes it from the website immediately.
+    """
+
+    class EmploymentType(models.TextChoices):
+        FULL_TIME = "full_time", "Full-time"
+        PART_TIME = "part_time", "Part-time"
+        CONTRACT = "contract", "Contract"
+        INTERNSHIP = "internship", "Internship"
+
+    eyebrow = models.CharField(
+        max_length=80,
+        blank=True,
+        default="Career Opportunity",
+        help_text='Small label above the headline, e.g. "Career Opportunity".',
+    )
+    headline = models.CharField(
+        max_length=120,
+        blank=True,
+        default="We're Hiring!",
+        help_text='Short callout above the job title, e.g. "We\'re Hiring!".',
+    )
+    title = models.CharField(max_length=200)
+    slug = models.SlugField(
+        max_length=200,
+        unique=True,
+        help_text="URL-safe identifier, generated from the title.",
+    )
+    location = models.CharField(
+        max_length=150,
+        blank=True,
+        help_text="Job location, e.g. Nairobi, Kenya.",
+    )
+    employment_type = models.CharField(
+        max_length=30,
+        choices=EmploymentType.choices,
+        blank=True,
+        default=EmploymentType.FULL_TIME,
+    )
+    summary = models.TextField(
+        blank=True,
+        help_text="Intro shown under the title. Leave a blank line between paragraphs.",
+    )
+    about = models.TextField(
+        blank=True,
+        help_text="About the role. Leave a blank line between paragraphs.",
+    )
+    responsibilities = models.TextField(
+        blank=True,
+        help_text="One responsibility per line; each line becomes a bullet.",
+    )
+    requirements = models.TextField(
+        blank=True,
+        help_text="One requirement per line; each line becomes a bullet.",
+    )
+    why_join = models.TextField(
+        blank=True,
+        help_text="Why join Zone01. Leave a blank line between paragraphs.",
+    )
+    how_to_apply = models.TextField(
+        blank=True,
+        help_text="How to apply. Leave a blank line between paragraphs.",
+    )
+    apply_email = models.EmailField(
+        blank=True,
+        default="talent@zone01kisumu.ke",
+        help_text="Where applications are sent.",
+    )
+    subject_line = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Email subject line for applications. Defaults to the job title.",
+    )
+    application_deadline = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Optional application deadline shown on the card.",
+    )
+    website_url = models.URLField(
+        blank=True,
+        default="https://zone01kisumu.ke",
+    )
+    info_email = models.EmailField(
+        blank=True,
+        default="info@zone01kisumu.ke",
+    )
+    is_published = models.BooleanField(
+        default=True,
+        help_text="Uncheck to hide this job from the Careers page.",
+    )
+    published_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "job post"
+        verbose_name_plural = "job posts"
+        ordering = ["order", "-published_at", "id"]
+        indexes = [
+            GinTrigramIndex(fields=["title"], name="jobpost_title_trgm"),
+            GinTrigramIndex(fields=["location"], name="jobpost_location_trgm"),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def email_subject(self):
+        return self.subject_line or self.title
+
+
 class Project(OrderedContent):
     """A learner project shown on the website.
 

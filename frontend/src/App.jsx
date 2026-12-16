@@ -14,6 +14,7 @@ const Community = lazy(() => import('./pages/Community.jsx'));
 const CommunityAllNews = lazy(() => import('./pages/CommunityAllNews.jsx'));
 const CommunityAllEvents = lazy(() => import('./pages/CommunityAllEvents.jsx'));
 const CommunityAllBlogs = lazy(() => import('./pages/CommunityAllBlogs.jsx'));
+const Careers = lazy(() => import('./pages/Careers.jsx'));
 const Faqs = lazy(() => import('./components/faqs.jsx'));
 const ComingSoon = lazy(() => import('./components/coming-soon.jsx'));
 
@@ -31,30 +32,59 @@ const RouteFallback = () => (
 // history entry and would otherwise drop the visitor back at the footer they
 // left on the previous page (see main.jsx, which sets scrollRestoration).
 function ScrollToTopOnNavigate() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
 
   useLayoutEffect(() => {
     // Reset before the browser paints the new route. The global
     // `scroll-behavior: smooth` (index.css) is disabled for this jump so the
     // page starts at the top immediately instead of animating up from the
     // footer of the previous page (an animation the route change cancels).
+    const root = document.documentElement;
+    const previousBehavior = root.style.scrollBehavior;
     const resetScroll = () => {
-      const root = document.documentElement;
-      const previousBehavior = root.style.scrollBehavior;
-
-      root.style.scrollBehavior = 'auto';
       window.scrollTo(0, 0);
       root.scrollTop = 0;
-      root.style.scrollBehavior = previousBehavior;
     };
 
+    root.style.scrollBehavior = 'auto';
     resetScroll();
 
-    // Some browsers restore the previous offset one frame after the route
-    // commits, so reset once more when that bookkeeping is done.
-    const frame = window.requestAnimationFrame(resetScroll);
-    return () => window.cancelAnimationFrame(frame);
-  }, [pathname]);
+    let frame = null;
+    let attempts = 0;
+
+    if (hash) {
+      // Anchor links target sections on lazily loaded pages, so wait until the
+      // element exists (up to ~1s) before scrolling to it.
+      const id = decodeURIComponent(hash.slice(1));
+      const scrollToHash = () => {
+        const target = document.getElementById(id);
+        if (target) {
+          target.scrollIntoView({ block: 'start' });
+          root.style.scrollBehavior = previousBehavior;
+          return;
+        }
+        if (attempts++ < 60) {
+          frame = window.requestAnimationFrame(scrollToHash);
+          return;
+        }
+        resetScroll();
+        root.style.scrollBehavior = previousBehavior;
+      };
+      frame = window.requestAnimationFrame(scrollToHash);
+    } else {
+      // Some browsers restore the previous offset one frame after the route
+      // commits, so reset once more when that bookkeeping is done.
+      frame = window.requestAnimationFrame(() => {
+        resetScroll();
+        root.style.scrollBehavior = previousBehavior;
+      });
+    }
+
+    return () => {
+      if (frame != null) window.cancelAnimationFrame(frame);
+      root.style.scrollBehavior = previousBehavior;
+    };
+  }, [pathname, hash]);
 
   return null;
 }
@@ -122,6 +152,16 @@ function App() {
           element={
             <Layout>
               <CommunityAllBlogs />
+            </Layout>
+          }
+        />
+
+        {/* Careers — dedicated career paths page */}
+        <Route
+          path="/careers"
+          element={
+            <Layout>
+              <Careers />
             </Layout>
           }
         />

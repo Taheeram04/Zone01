@@ -30,6 +30,7 @@ from content.models import (
     FaqCategory,
     FaqItem,
     ImpactUpdate,
+    JobPost,
     NewsletterSubscriber,
     NewsPhoto,
     NewsUpdate,
@@ -255,7 +256,10 @@ class ReportAdmin(ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin):
                 "fields": ("title", "year", "cover", "report", "published_at"),
                 "description": (
                     "Upload a cover image for the card and the PDF for the "
-                    "download. Reports appear automatically after saving."
+                    "download. Reports appear automatically after saving and "
+                    "are grouped under their year — new years such as 2027 or "
+                    "2030 need no code changes. Lower order values appear "
+                    "first within the same year."
                 ),
             },
         ),
@@ -275,6 +279,98 @@ class ReportAdmin(ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin):
             '<a href="{}" target="_blank" rel="noopener">Download</a>',
             url,
         )
+
+
+@admin.register(JobPost)
+class JobPostAdmin(EditLinkMixin, TrigramSearchMixin, admin.ModelAdmin):
+    """Create, edit, reorder, publish or delete job applications."""
+
+    list_display = (
+        "title",
+        "location",
+        "employment_type",
+        "application_deadline",
+        "is_published",
+        "order",
+        "edit_link",
+        "delete_link",
+    )
+    list_display_links = ("title",)
+    list_editable = ("is_published", "order")
+    list_filter = ("is_published", "employment_type")
+    search_fields = ("title", "location")
+    trigram_search_fields = ("title", "location")
+    prepopulated_fields = {"slug": ("title",)}
+    readonly_fields = ("created_at", "updated_at")
+    ordering = ("order", "-published_at", "id")
+    date_hierarchy = "published_at"
+    save_on_top = True
+    actions = ("delete_selected",)
+    fieldsets = (
+        (
+            "Job opportunity",
+            {
+                "fields": (
+                    "eyebrow",
+                    "headline",
+                    "title",
+                    "slug",
+                    "location",
+                    "employment_type",
+                    "application_deadline",
+                ),
+                "description": (
+                    "This content appears in the Job Applications section on "
+                    "/careers. Add one row per open role."
+                ),
+            },
+        ),
+        (
+            "Overview",
+            {
+                "fields": ("summary", "about", "why_join"),
+                "description": (
+                    "Leave a blank line between paragraphs. Headings such as "
+                    "About the role and Why join are added automatically."
+                ),
+            },
+        ),
+        (
+            "Role details",
+            {
+                "fields": ("responsibilities", "requirements"),
+                "description": "Write one item per line; each line becomes a bullet.",
+            },
+        ),
+        (
+            "How to apply",
+            {
+                "fields": ("how_to_apply", "apply_email", "subject_line"),
+                "description": (
+                    "The Apply button opens an email to the address above with "
+                    "the subject line. Leave subject blank to use the job title."
+                ),
+            },
+        ),
+        (
+            "Footer details",
+            {
+                "fields": ("website_url", "info_email"),
+                "classes": ("collapse",),
+            },
+        ),
+        (
+            "Publishing",
+            {
+                "fields": ("published_at", "is_published", "order"),
+                "description": (
+                    "Only published jobs appear on the website. Uncheck "
+                    "Published or delete the row to remove it from /careers."
+                ),
+            },
+        ),
+        ("Timestamps", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
+    )
 
 
 class ProjectImageInline(admin.TabularInline):
