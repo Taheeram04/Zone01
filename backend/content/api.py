@@ -443,9 +443,7 @@ def content_index(request):
                 serialize_impact(request, i) for i in ImpactUpdate.objects.filter(is_published=True)
             ],
             "reports": [serialize_report(request, r) for r in _published_reports()],
-            "jobs": [
-                serialize_job(request, j) for j in JobPost.objects.filter(is_published=True)
-            ],
+            "jobs": [serialize_job(request, j) for j in JobPost.objects.filter(is_published=True)],
             "projects": [
                 serialize_project(request, p)
                 for p in Project.objects.filter(is_active=True).prefetch_related("gallery")

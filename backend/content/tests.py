@@ -717,9 +717,7 @@ class ReportApiTests(TestCase):
         self.assertEqual(item["order"], 3)
 
         report.delete()
-        self.assertEqual(
-            self.client.get(reverse("content_api:report-list")).json()["results"], []
-        )
+        self.assertEqual(self.client.get(reverse("content_api:report-list")).json()["results"], [])
 
     def test_content_index_includes_ordered_reports(self):
         self.Report.objects.create(title="Older", year=2025, order=1)
