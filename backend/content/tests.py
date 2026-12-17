@@ -863,6 +863,7 @@ class GalleryApiTests(TestCase):
     )
 
     def setUp(self):
+        CommunityPost.objects.all().delete()
         self.media_dir = tempfile.mkdtemp()
         override = override_settings(MEDIA_ROOT=self.media_dir)
         override.enable()
