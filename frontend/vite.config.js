@@ -57,6 +57,7 @@ export default defineConfig({
       additionalPrerenderRoutes: [
         '/',
         '/about',
+        '/careers',
         '/community',
         '/hire',
         '/impact',

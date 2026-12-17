@@ -31,6 +31,7 @@ from content.models import (
     CommunityPostPhoto,
     CommunityStream,
     ImpactUpdate,
+    JobPost,
     NewsPhoto,
     NewsUpdate,
     Page,
@@ -668,6 +669,152 @@ class CommunityApiTests(TestCase):
         streams = response.json()["streams"]
         event = next(stream for stream in streams if stream["kind"] == "event")
         self.assertFalse(event["is_active"])
+
+
+class ReportApiTests(TestCase):
+    def setUp(self):
+        from content.models import Report
+
+        Report.objects.all().delete()
+        self.Report = Report
+
+    def test_report_list_hides_unpublished_and_orders_by_year(self):
+        self.Report.objects.create(
+            title="Q1 2025 Report", year=2025, published_at=datetime.date(2025, 4, 1), order=2
+        )
+        self.Report.objects.create(
+            title="Q1 2030 Report", year=2030, published_at=datetime.date(2030, 4, 1), order=1
+        )
+        self.Report.objects.create(
+            title="Draft 2031 Report", year=2031, is_published=False, order=0
+        )
+
+        response = self.client.get(reverse("content_api:report-list"))
+
+        self.assertEqual(response.status_code, 200)
+        results = response.json()["results"]
+        self.assertEqual(
+            [item["title"] for item in results],
+            ["Q1 2030 Report", "Q1 2025 Report"],
+        )
+        self.assertEqual(results[0]["year"], 2030)
+
+    def test_report_changes_are_reflected_by_the_api(self):
+        report = self.Report.objects.create(title="Q1 2025 Report", year=2025, order=1)
+        self.assertEqual(
+            self.client.get(reverse("content_api:report-list")).json()["results"][0]["title"],
+            "Q1 2025 Report",
+        )
+
+        report.title = "Q1 2025 Impact Report"
+        report.year = 2030
+        report.order = 3
+        report.save()
+
+        item = self.client.get(reverse("content_api:report-list")).json()["results"][0]
+        self.assertEqual(item["title"], "Q1 2025 Impact Report")
+        self.assertEqual(item["year"], 2030)
+        self.assertEqual(item["order"], 3)
+
+        report.delete()
+        self.assertEqual(self.client.get(reverse("content_api:report-list")).json()["results"], [])
+
+    def test_content_index_includes_ordered_reports(self):
+        self.Report.objects.create(title="Older", year=2025, order=1)
+        self.Report.objects.create(title="Newer", year=2030, order=1)
+
+        response = self.client.get(reverse("content_api:content-index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["title"] for item in response.json()["reports"]],
+            ["Newer", "Older"],
+        )
+
+
+class JobApiTests(TestCase):
+    def setUp(self):
+        JobPost.objects.all().delete()
+
+    def test_job_list_returns_only_published_jobs_in_order(self):
+        JobPost.objects.create(
+            title="Second role",
+            slug="second-role",
+            location="Kisumu, Kenya",
+            order=2,
+        )
+        JobPost.objects.create(
+            title="First role",
+            slug="first-role",
+            location="Nairobi, Kenya",
+            order=1,
+        )
+        JobPost.objects.create(
+            title="Hidden role",
+            slug="hidden-role",
+            is_published=False,
+        )
+
+        response = self.client.get(reverse("content_api:job-list"))
+
+        self.assertEqual(response.status_code, 200)
+        results = response.json()["results"]
+        self.assertEqual([job["title"] for job in results], ["First role", "Second role"])
+        self.assertEqual(results[0]["location"], "Nairobi, Kenya")
+        self.assertEqual(results[0]["employment_type"], "Full-time")
+
+    def test_job_post_exposes_all_job_fields(self):
+        JobPost.objects.create(
+            title="Business Development Lead",
+            slug="business-development-lead",
+            location="Nairobi, Kenya",
+            summary="Intro paragraph",
+            about="Role overview",
+            responsibilities="Build relationships.\nDrive revenue.",
+            requirements="Degree.\nFun at parties.",
+            why_join="Build the bridge.",
+            how_to_apply="Send your CV.",
+            apply_email="talent@zone01kisumu.ke",
+            application_deadline=datetime.date(2027, 1, 6),
+        )
+
+        response = self.client.get(reverse("content_api:job-list"))
+
+        self.assertEqual(response.status_code, 200)
+        job = response.json()["results"][0]
+        self.assertEqual(job["slug"], "business-development-lead")
+        self.assertEqual(job["summary"], "Intro paragraph")
+        self.assertEqual(job["about"], "Role overview")
+        self.assertEqual(job["responsibilities"], "Build relationships.\nDrive revenue.")
+        self.assertEqual(job["requirements"], "Degree.\nFun at parties.")
+        self.assertEqual(job["why_join"], "Build the bridge.")
+        self.assertEqual(job["how_to_apply"], "Send your CV.")
+        self.assertEqual(job["apply_email"], "talent@zone01kisumu.ke")
+        self.assertEqual(job["subject_line"], "Business Development Lead")
+        self.assertEqual(job["application_deadline"], "2027-01-06")
+
+    def test_deleting_a_job_removes_it_from_the_api(self):
+        job = JobPost.objects.create(title="Temp role", slug="temp-role")
+        self.assertEqual(len(self.client.get(reverse("content_api:job-list")).json()["results"]), 1)
+
+        job.delete()
+
+        response = self.client.get(reverse("content_api:job-list"))
+        self.assertEqual(response.json()["results"], [])
+
+    def test_content_index_includes_jobs(self):
+        JobPost.objects.create(title="Indexed role", slug="indexed-role")
+
+        response = self.client.get(reverse("content_api:content-index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [job["title"] for job in response.json()["jobs"]],
+            ["Indexed role"],
+        )
+
+    def test_job_post_is_registered_in_the_admin(self):
+        self.assertTrue(admin.site.is_registered(JobPost))
 
 
 class GalleryApiTests(TestCase):
