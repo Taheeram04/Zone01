@@ -85,7 +85,6 @@ export default function CommunityAllNews() {
     <div className="w-full bg-[var(--community-ground)]">
       {/* Hero */}
       <CommunityViewAllHero
-        label="01 — Archive"
         titleWord1="ALL"
         titleWord2="NEWS"
         description="Every announcement, partnership and milestone from Zone01 Kisumu, newest first."
@@ -140,6 +139,19 @@ export default function CommunityAllNews() {
                 <p className="font-mono text-xs leading-relaxed text-[var(--community-muted)] sm:text-sm">
                   {pinnedStory.excerpt}
                 </p>
+
+                <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-[var(--community-muted)]">
+                  <span>
+                    <strong className="font-semibold text-black">Date:</strong>{' '}
+                    {pinnedStory.dateLong || pinnedStory.date}
+                  </span>
+                  {pinnedStory.authorName ? (
+                    <span>
+                      <strong className="font-semibold text-black">Author:</strong>{' '}
+                      {pinnedStory.authorName}
+                    </span>
+                  ) : null}
+                </div>
 
                 <Link
                   to="/community/news"
@@ -262,6 +274,19 @@ export default function CommunityAllNews() {
                     <p className="line-clamp-2 font-mono text-xs leading-relaxed text-[var(--community-muted)] sm:text-sm">
                       {item.excerpt}
                     </p>
+
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[var(--community-muted)]">
+                      <span>
+                        <strong className="font-semibold text-black">Date:</strong>{' '}
+                        {item.dateLong || item.date}
+                      </span>
+                      {item.authorName ? (
+                        <span>
+                          <strong className="font-semibold text-black">Author:</strong>{' '}
+                          {item.authorName}
+                        </span>
+                      ) : null}
+                    </div>
 
                     <Link
                       to="/community/news"

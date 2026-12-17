@@ -45,6 +45,10 @@ from content.models import (
 
 
 class ContentModelTests(TestCase):
+    def setUp(self):
+        ImpactUpdate.objects.all().delete()
+        CommunityPost.objects.all().delete()
+
     def test_partner_str(self):
         partner = Partner.objects.create(name="Acme")
         self.assertEqual(str(partner), "Acme")
@@ -357,6 +361,11 @@ class PiscineDateBulkAdminTests(TestCase):
 
 
 class ContentApiTests(TestCase):
+    def setUp(self):
+        ImpactUpdate.objects.all().delete()
+        StaffMember.objects.all().delete()
+        CommunityPost.objects.all().delete()
+
     def test_content_index_returns_all_blocks(self):
         Partner.objects.create(name="Acme")
         StaffMember.objects.create(name="Jane Doe", role="Coach")
@@ -493,6 +502,7 @@ class ContentApiTests(TestCase):
 
 class ImpactReportTests(TestCase):
     def setUp(self):
+        ImpactUpdate.objects.all().delete()
         self.media_root = tempfile.mkdtemp()
         self.override = override_settings(MEDIA_ROOT=self.media_root)
         self.override.enable()
@@ -529,6 +539,9 @@ class ImpactReportTests(TestCase):
 
 
 class CommunityPostModelTests(TestCase):
+    def setUp(self):
+        CommunityPost.objects.all().delete()
+
     def test_str_includes_kind_and_title(self):
         post = CommunityPost.objects.create(
             kind=CommunityPost.Kind.PODCAST,
@@ -572,6 +585,9 @@ class CommunityPostModelTests(TestCase):
 
 
 class CommunityApiTests(TestCase):
+    def setUp(self):
+        CommunityPost.objects.all().delete()
+
     def test_community_list_groups_and_hides_unpublished(self):
         CommunityPost.objects.create(
             kind=CommunityPost.Kind.NEWS, title="Live news", slug="live-news"
@@ -817,12 +833,37 @@ class JobApiTests(TestCase):
         self.assertTrue(admin.site.is_registered(JobPost))
 
 
+class ImpactStorySeedTests(TestCase):
+    def test_seeded_valencia_story_is_published(self):
+        story = ImpactUpdate.objects.get(
+            title="Valencia Digital Summit (VDS+) 2026 - VALENCIA, SPAIN"
+        )
+        self.assertTrue(story.is_published)
+        self.assertIn("Valencia Digital Summit", story.information)
+        self.assertIn("https://www.zone01kisumu.ke/hire", story.information)
+
+    def test_seeded_valencia_blog_post_is_published(self):
+        post = CommunityPost.objects.get(slug="valencia-digital-summit-2026")
+        self.assertEqual(post.kind, CommunityPost.Kind.BLOG)
+        self.assertTrue(post.is_published)
+        self.assertEqual(post.category, "Stories")
+        self.assertIn("Valencia Digital Summit", post.body)
+
+    def test_seeded_cultural_week_event_is_published(self):
+        event = CommunityPost.objects.get(slug="cultural-week-2026")
+        self.assertEqual(event.kind, CommunityPost.Kind.EVENT)
+        self.assertEqual(event.title, "CULTURAL WEEK THAT ENDS ON December 17")
+        self.assertTrue(event.is_published)
+        self.assertEqual(event.category, "Cultural Week")
+
+
 class GalleryApiTests(TestCase):
     PNG = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
     )
 
     def setUp(self):
+        CommunityPost.objects.all().delete()
         self.media_dir = tempfile.mkdtemp()
         override = override_settings(MEDIA_ROOT=self.media_dir)
         override.enable()
@@ -1067,6 +1108,7 @@ class CommunityKindAdminTests(TestCase):
 
 class SeedCommunityContentTests(TestCase):
     def setUp(self):
+        CommunityPost.objects.all().delete()
         self.media_dir = tempfile.mkdtemp()
         self.override = override_settings(MEDIA_ROOT=self.media_dir)
         self.override.enable()

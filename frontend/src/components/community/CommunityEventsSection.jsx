@@ -24,6 +24,7 @@ const FALLBACK_EVENTS = INITIAL_EVENTS_DATA.filter((event) => !event.isPast);
 
 export default function CommunityEventsSection() {
   const [events, setEvents] = useState(FALLBACK_EVENTS);
+  const [fromBackend, setFromBackend] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -45,6 +46,7 @@ export default function CommunityEventsSection() {
           });
 
           setEvents(upcoming);
+          setFromBackend(true);
         }
       } catch {
         // Fall back to INITIAL_EVENTS_DATA
@@ -57,8 +59,10 @@ export default function CommunityEventsSection() {
   }, []);
 
   const displayCards = events.slice(0, 3);
-  while (displayCards.length < 3) {
-    displayCards.push(FALLBACK_EVENTS[displayCards.length] || FALLBACK_EVENTS[0]);
+  if (!fromBackend) {
+    while (displayCards.length < 3) {
+      displayCards.push(FALLBACK_EVENTS[displayCards.length] || FALLBACK_EVENTS[0]);
+    }
   }
 
   const nextUp = displayCards[0];
@@ -75,6 +79,8 @@ export default function CommunityEventsSection() {
           <CommunitySectionHeader
             titleLead="Join us"
             titleAccent="in the Zone"
+            viewAllText={events.length > 3 ? 'View all events' : undefined}
+            viewAllLink={events.length > 3 ? '/community/events' : undefined}
           />
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-8">
@@ -107,22 +113,8 @@ export default function CommunityEventsSection() {
                       {nextUp.month}
                     </span>
                   </div>
-                  <span className="flex items-center gap-2 rounded-full bg-[var(--community-blue)] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-white shadow-sm sm:text-[11px]">
-                    <i className="community-live" />
-                    Next up
-                  </span>
                 </div>
 
-                <div
-                  className="flex items-center gap-1.5 font-mono text-xs sm:text-[13px]"
-                  aria-label="Countdown placeholder"
-                >
-                  <span>00 d</span>
-                  <b className="community-colon">:</b>
-                  <span>00 h</span>
-                  <b className="community-colon">:</b>
-                  <span>00 m</span>
-                </div>
               </div>
 
               {/* Punched out semicircular notches */}
@@ -256,27 +248,6 @@ export default function CommunityEventsSection() {
             ))}
           </div>
 
-          {/* View All Events - Bottom Right */}
-          <div className="mt-8 flex justify-end sm:mt-10">
-            <Link to="/community/events" className="community-pill">
-              <span>View all events</span>
-              <i>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-              </i>
-            </Link>
-          </div>
         </div>
       </Container>
     </section>

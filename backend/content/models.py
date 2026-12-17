@@ -217,6 +217,15 @@ class ImpactUpdate(OrderedContent):
     """An impact story shown on the website."""
 
     title = models.CharField(max_length=200)
+    author_name = models.CharField(
+        max_length=120,
+        blank=True,
+        help_text="Optional author or team shown on the impact story.",
+    )
+    published_at = models.DateField(
+        default=timezone.localdate,
+        help_text="Publication date shown with the impact story.",
+    )
     image = FilerImageField(
         null=True,
         blank=True,

@@ -143,6 +143,26 @@
   max-height: 300px;
 }
 
+/* Keep the original placeholder card proportions even when only one story
+   is published: never stretch a single card across the whole page. */
+.impact-page #stories .ri-stories-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(24px, 2.5vw, 36px);
+  align-items: stretch;
+}
+
+@media (max-width: 1080px) {
+  .impact-page #stories .ri-stories-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .impact-page #stories .ri-stories-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .impact-page .ri-stories-section .ri-story-card-body {
   padding: 26px 24px 22px;
 }

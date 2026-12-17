@@ -7,7 +7,6 @@ import {
   IMPACT_HERO,
   // EMPLOYMENT_CARD,
   STARTUPS,
-  STORIES,
 } from '../../data/impact';
 import CountUp from './CountUp';
 import HeadlineBento from './HeadlineBento';
@@ -18,9 +17,6 @@ import impactBgPoster from '../../assets/impact-bg-poster.webp';
 import startup1Img from '../../assets/zelani.webp';
 import startup2Img from '../../assets/startup-2.webp';
 import startup3Img from '../../assets/startup-3.webp';
-import impactStory1Img from '../../assets/impactstory1.png';
-import impactStory2Img from '../../assets/impactstory2.png';
-import impactStory3Img from '../../assets/impactstory3.png';
 
 const STARTUP_IMAGES = {
   'startup-1': startup1Img,
@@ -28,11 +24,54 @@ const STARTUP_IMAGES = {
   'startup-3': startup3Img,
 };
 
-const STORY_IMAGES = {
-  'story-1': impactStory1Img,
-  'story-2': impactStory2Img,
-  'story-3': impactStory3Img,
-  'impact6': impactStory3Img,
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+
+const htmlToParagraphs = (value = '') =>
+  value
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&[a-z]+;/gi, ' ')
+    .split(/\n+/)
+    .map((paragraph) => paragraph.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+const storyDateFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+const formatStoryDate = (value) => {
+  if (!value) return '';
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? '' : storyDateFormatter.format(date);
+};
+
+const mapImpactStory = (item, index) => {
+  const paragraphs = htmlToParagraphs(item.information || '');
+  const fullText = paragraphs.join(' ');
+  const description =
+    fullText.length > 180 ? `${fullText.slice(0, 180).trimEnd()}…` : fullText;
+
+  return {
+    id: item.id ?? `impact-story-${index}`,
+    category: item.report ? 'Impact story · Report' : 'Impact story',
+    headline: item.title || '',
+    description,
+    author: item.author_name || 'Zone01 Kisumu',
+    date: formatStoryDate(item.published_at),
+    image: item.image || null,
+    report: item.report || null,
+    reportName: item.report_name || null,
+    fullParagraphs: paragraphs.length > 0 ? paragraphs : [description].filter(Boolean),
+    journey: null,
+  };
 };
 
 const HERO_METRICS = [
@@ -90,7 +129,34 @@ function ProgressRing({ value, inView, size = 142, stroke = 12 }) {
 export default function ImpactPage({ children }) {
   const [activeStartup, setActiveStartup] = useState(null);
   const [activeStory, setActiveStory] = useState(null);
+  const [stories, setStories] = useState([]);
   const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadStories = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/impact/`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        const results = Array.isArray(payload) ? payload : payload?.results;
+        if (controller.signal.aborted) return;
+
+        const list = Array.isArray(results) ? results : [];
+        setStories(list.length > 0 ? list.map(mapImpactStory) : []);
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        setStories([]);
+      }
+    };
+
+    loadStories();
+    return () => controller.abort();
+  }, []);
 
 
   // Give the impact route its own title and description for search and sharing.
@@ -120,9 +186,6 @@ export default function ImpactPage({ children }) {
 
   const startupsRef = useRef(null);
   const startupsInView = useInView(startupsRef, { once: true, amount: 0.15 });
-
-  const storiesRef = useRef(null);
-  const storiesInView = useInView(storiesRef, { once: true, amount: 0.15 });
 
   return (
     <div className="impact-page" style={{ width: '100%', background: 'var(--brand-white)', overflowX: 'clip', fontFamily: 'var(--brand-font-sans)' }}>
@@ -195,170 +258,196 @@ export default function ImpactPage({ children }) {
 
       <LatestReports />
 
-      {/* STORIES OF IMPACT (RELIEF INTERNATIONAL FORMAT) */}
-      <section className="ri-stories-section" id="stories" data-nav-theme="light">
-        <div className="impact-wrap" ref={storiesRef}>
-          <motion.div
-            className="ri-stories-header"
-            initial={{ opacity: 0, y: 24 }}
-            animate={storiesInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 24 }}
-            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <h2 className="ri-stories-title">
-              Real journeys, <span style={{ color: 'var(--brand-primary)' }}>transformational</span> impact
-            </h2>
-          </motion.div>
+      {stories.length > 0 && (
+        <>
+        {/* STORIES OF IMPACT (RELIEF INTERNATIONAL FORMAT) */}
+        <section className="ri-stories-section" id="stories" data-nav-theme="light">
+          <div className="impact-wrap">
+            <motion.div
+              className="ri-stories-header"
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <h2 className="ri-stories-title">
+                Real journeys, <span style={{ color: 'var(--brand-primary)' }}>transformational</span> impact
+              </h2>
+            </motion.div>
 
-          <div className="ri-stories-grid">
-            {STORIES.map((story, idx) => (
-              <motion.article
-                key={story.id}
-                className="ri-story-card"
-                initial={{ opacity: 0, x: 70, scale: 0.94 }}
-                animate={storiesInView ? { opacity: 1, x: 0, scale: 1 } : { opacity: 0, x: 70, scale: 0.94 }}
-                transition={{ duration: 0.8, delay: idx * 0.18, ease: [0.16, 1, 0.3, 1] }}
-                whileHover={{ y: -4, transition: { duration: 0.25 } }}
+            <div className="ri-stories-grid">
+              {stories.map((story, idx) => (
+                <motion.article
+                  key={story.id}
+                  className="ri-story-card"
+                  initial={{ opacity: 0, x: 70, scale: 0.94 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  transition={{ duration: 0.8, delay: idx * 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  whileHover={{ y: -4, transition: { duration: 0.25 } }}
+                >
+                  <div className="ri-story-thumbnail-wrap">
+                    {story.image ? (
+                      <img
+                        src={story.image}
+                        alt={story.headline}
+                        className="ri-story-img"
+                        style={{ objectPosition: story.imagePosition || 'center 20%' }}
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div
+                        className="ri-story-img"
+                        aria-hidden="true"
+                        style={{ background: 'linear-gradient(135deg, #DCE7FF, #99C2FF)' }}
+                      />
+                    )}
+                  </div>
+
+                  <div className="ri-story-card-body">
+                    <div className="ri-story-category">{story.category}</div>
+                    <h3 className="ri-story-headline">{story.headline}</h3>
+                    <p className="ri-story-text">{story.description}</p>
+                    <div className="ri-story-footer">
+                      <div className="ri-story-author">
+                      {story.author}
+                      {story.date ? ` · ${story.date}` : ''}
+                    </div>
+                      <button
+                        type="button"
+                        className="ri-story-readmore"
+                        onClick={() => setActiveStory(story)}
+                        aria-label={`Read full story: ${story.headline}`}
+                      >
+                        <span className="ri-story-readmore-plus">+</span>
+                        <span>Read More</span>
+                      </button>
+                    </div>
+                  </div>
+                </motion.article>
+              ))}
+            </div>
+          </div>
+
+          {/* Story Modal */}
+          {activeStory && (
+            <div
+              className="ri-story-modal-overlay"
+              onClick={() => setActiveStory(null)}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="story-modal-title"
+            >
+              <div
+                className="ri-story-modal-box"
+                onClick={(e) => e.stopPropagation()}
               >
-                <div className="ri-story-thumbnail-wrap">
-                  <img
-                    src={STORY_IMAGES[story.imageKey]}
-                    alt={story.headline}
-                    className="ri-story-img"
-                    style={{ objectPosition: story.imagePosition || 'center 20%' }}
-                    loading="lazy"
-                  />
+                <div className="ri-story-modal-header">
+                  {activeStory.image ? (
+                    <img
+                      src={activeStory.image}
+                      alt={activeStory.headline}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        objectPosition: 'center 25%',
+                      }}
+                    />
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        background: 'linear-gradient(135deg, #DCE7FF, #99C2FF)',
+                      }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="ri-story-modal-close"
+                    onClick={() => setActiveStory(null)}
+                    aria-label="Close dialog"
+                  >
+                    &times;
+                  </button>
                 </div>
 
-                <div className="ri-story-card-body">
-                  <div className="ri-story-category">{story.category}</div>
-                  <h3 className="ri-story-headline">{story.headline}</h3>
-                  <p className="ri-story-text">{story.description}</p>
-                  <div className="ri-story-footer">
-                    <div className="ri-story-author">{story.author}</div>
+                <div className="ri-story-modal-body">
+                  <div className="ri-story-category" style={{ margin: 0, fontFamily: 'var(--brand-font-mono)', fontSize: 'var(--brand-caption)' }}>
+                    {activeStory.category}
+                  </div>
+                  <h3 id="story-modal-title" className="ri-story-headline" style={{ fontSize: 'var(--brand-cta-size)', margin: 0, fontFamily: 'var(--brand-font-sans)', fontWeight: 'var(--brand-weight-black)', color: 'var(--brand-black)' }}>
+                    {activeStory.headline}
+                  </h3>
+                  <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-slate-soft)', fontFamily: 'var(--brand-font-mono)' }}>
+                    {activeStory.author}
+                  </div>
+
+                  {activeStory.journey && (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                        gap: '12px',
+                        padding: '16px',
+                        background: '#F8FAFC',
+                        borderRadius: 'var(--brand-radius-lg)',
+                        border: '1px solid var(--brand-line)',
+                        marginTop: '8px',
+                      }}
+                    >
+                      <div>
+                        <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-slate-soft)', textTransform: 'uppercase', fontFamily: 'var(--brand-font-mono)' }}>
+                          Before Zone01
+                        </div>
+                        <div className="journey-value journey-value--before">
+                          {activeStory.journey.before}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-primary)', textTransform: 'uppercase', fontFamily: 'var(--brand-font-mono)' }}>
+                          During Zone01
+                        </div>
+                        <div className="journey-value journey-value--during">
+                          {activeStory.journey.during}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-mint-ink)', textTransform: 'uppercase', fontFamily: 'var(--brand-font-mono)' }}>
+                          Current Outcome
+                        </div>
+                        <div className="journey-value journey-value--now">
+                          {activeStory.journey.now}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '8px' }}>
+                    {activeStory.fullParagraphs.map((para, idx) => (
+                      <p key={idx} style={{ fontFamily: 'var(--brand-font-sans)', fontSize: 'var(--brand-body-sm)', lineHeight: 1.6, color: 'var(--brand-slate)', margin: 0 }}>
+                        {para}
+                      </p>
+                    ))}
+                  </div>
+
+                  <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
                     <button
                       type="button"
-                      className="ri-story-readmore"
-                      onClick={() => setActiveStory(story)}
-                      aria-label={`Read full story: ${story.headline}`}
+                      className="brand-btn brand-btn--primary"
+                      onClick={() => setActiveStory(null)}
+                      style={{ fontSize: 'var(--brand-body-sm)' }}
                     >
-                      <span className="ri-story-readmore-plus">+</span>
-                      <span>Read More</span>
+                      Close Story
                     </button>
                   </div>
                 </div>
-              </motion.article>
-            ))}
-          </div>
-        </div>
-
-        {/* Story Modal */}
-        {activeStory && (
-          <div
-            className="ri-story-modal-overlay"
-            onClick={() => setActiveStory(null)}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="story-modal-title"
-          >
-            <div
-              className="ri-story-modal-box"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="ri-story-modal-header">
-                <img
-                  src={STORY_IMAGES[activeStory.imageKey]}
-                  alt={activeStory.headline}
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    objectPosition: 'center 25%',
-                  }}
-                />
-                <button
-                  type="button"
-                  className="ri-story-modal-close"
-                  onClick={() => setActiveStory(null)}
-                  aria-label="Close dialog"
-                >
-                  &times;
-                </button>
-              </div>
-
-              <div className="ri-story-modal-body">
-                <div className="ri-story-category" style={{ margin: 0, fontFamily: 'var(--brand-font-mono)', fontSize: 'var(--brand-caption)' }}>
-                  {activeStory.category}
-                </div>
-                <h3 id="story-modal-title" className="ri-story-headline" style={{ fontSize: 'var(--brand-cta-size)', margin: 0, fontFamily: 'var(--brand-font-sans)', fontWeight: 'var(--brand-weight-black)', color: 'var(--brand-black)' }}>
-                  {activeStory.headline}
-                </h3>
-                <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-slate-soft)', fontFamily: 'var(--brand-font-mono)' }}>
-                  {activeStory.author}
-                </div>
-
-                {activeStory.journey && (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                      gap: '12px',
-                      padding: '16px',
-                      background: '#F8FAFC',
-                      borderRadius: 'var(--brand-radius-lg)',
-                      border: '1px solid var(--brand-line)',
-                      marginTop: '8px',
-                    }}
-                  >
-                    <div>
-                      <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-slate-soft)', textTransform: 'uppercase', fontFamily: 'var(--brand-font-mono)' }}>
-                        Before Zone01
-                      </div>
-                      <div className="journey-value journey-value--before">
-                        {activeStory.journey.before}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-primary)', textTransform: 'uppercase', fontFamily: 'var(--brand-font-mono)' }}>
-                        During Zone01
-                      </div>
-                      <div className="journey-value journey-value--during">
-                        {activeStory.journey.during}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="impact-mono" style={{ fontSize: 'var(--brand-caption)', color: 'var(--brand-mint-ink)', textTransform: 'uppercase', fontFamily: 'var(--brand-font-mono)' }}>
-                        Current Outcome
-                      </div>
-                      <div className="journey-value journey-value--now">
-                        {activeStory.journey.now}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '8px' }}>
-                  {activeStory.fullParagraphs.map((para, idx) => (
-                    <p key={idx} style={{ fontFamily: 'var(--brand-font-sans)', fontSize: 'var(--brand-body-sm)', lineHeight: 1.6, color: 'var(--brand-slate)', margin: 0 }}>
-                      {para}
-                    </p>
-                  ))}
-                </div>
-
-                <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    type="button"
-                    className="brand-btn brand-btn--primary"
-                    onClick={() => setActiveStory(null)}
-                    style={{ fontSize: 'var(--brand-body-sm)' }}
-                  >
-                    Close Story
-                  </button>
-                </div>
               </div>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+        </>
+      )}
 
       {/* STARTUPS (3 DISTINCT INTERACTIVE CARDS) */}
       <section className="impact-startups-section" id="startups" data-nav-theme="light">

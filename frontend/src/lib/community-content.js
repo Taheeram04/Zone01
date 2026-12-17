@@ -11,6 +11,13 @@ const dateFormatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: SITE_TIME_ZONE,
 });
 
+const longDateFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: SITE_TIME_ZONE,
+});
+
 const timeFormatter = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
   minute: '2-digit',
@@ -42,6 +49,11 @@ const toDate = (value) => {
 const formatDate = (value, fallback = '[DD Mon YYYY]') => {
   const date = toDate(value);
   return date ? dateFormatter.format(date) : fallback;
+};
+
+const formatLongDate = (value, fallback = '') => {
+  const date = toDate(value);
+  return date ? longDateFormatter.format(date) : fallback;
 };
 
 const formatEventTime = (date) =>
@@ -123,6 +135,7 @@ export function mapNewsPosts(posts, fallback = []) {
       category: post.category || base.category || 'News',
       authorName: post.author_name || base.authorName || '',
       date: formatDate(post.published_at, base.date),
+      dateLong: formatLongDate(post.published_at, base.dateLong),
       image: post.image || gallery[0]?.image || null,
       gallery,
       pinned: Boolean(post.is_featured),
@@ -173,6 +186,8 @@ export function mapBlogPosts(posts, fallback = []) {
       },
       readMinutes: post.read_minutes ?? base.readMinutes ?? '[0]',
       date: formatDate(post.published_at, base.date),
+      dateLong: formatLongDate(post.published_at, base.dateLong),
+      body: post.body || '',
       cover: post.image || base.cover || null,
       gallery: normaliseGallery(post.gallery, post.image || null),
       aspect: 'arch-3:4',

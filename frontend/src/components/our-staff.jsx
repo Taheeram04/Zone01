@@ -4,16 +4,6 @@ import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { FaChevronLeft, FaChevronRight } from 'react-icons/fa6';
 import { Container } from './layout.jsx';
 import { KineticHeading } from './whocanapply.jsx';
-import staff01 from '../assets/01 Dorcas.webp';
-import staff02 from '../assets/02 Caleb.webp';
-import staff03 from '../assets/03 Torsten.webp';
-import staff04 from '../assets/04 Paul.webp';
-import staff05 from '../assets/05 ALPHA.webp';
-import staff06 from '../assets/06 Bellah.webp';
-import staff07 from '../assets/07 Rodgers.webp';
-import staff08 from '../assets/08 Deril.webp';
-import staff09 from '../assets/09 Daisy.webp';
-import staff10 from '../assets/010 Lydiah.webp';
 
 /*
  * "Our Staff" — a 3D glowing card carousel.
@@ -29,68 +19,7 @@ import staff10 from '../assets/010 Lydiah.webp';
  * member's name, role and bio in a details panel beside it.
  */
 
-const STAFF = [
-  {
-    name: 'Dorcas Owinoh',
-    role: 'Co-Executive Director',
-    bio: 'Co-leads Zone01 Kisumu and its mission to widen access to digital skills.',
-    src: staff01,
-  },
-  {
-    name: 'Caleb Nyoiro',
-    role: 'Co-Executive Director',
-    bio: 'Co-leads Zone01 Kisumu, focused on inclusive digital transformation and talent.',
-    src: staff02,
-  },
-  {
-    name: 'Torsten Kremser',
-    role: 'Director Partnerships',
-    bio: 'Connects Zone01 talent with employers and industry partners.',
-    src: staff03,
-  },
-  {
-    name: 'Paul Oguda',
-    role: 'Head of Tech',
-    bio: 'Leads the technical programme and hands-on learner projects.',
-    src: staff04,
-  },
-  {
-    name: 'Alpha Omondi',
-    role: 'Tech Mentor (Bocal Team)',
-    bio: 'Supports technical delivery and apprentice progress on campus.',
-    src: staff05,
-  },
-  {
-    name: 'Bellah Oyucho',
-    role: 'Tech Mentor (Bocal Team)',
-    bio: 'Supports technical delivery and apprentice progress on campus.',
-    src: staff06,
-  },
-  {
-    name: 'Rodgers Kaunda',
-    role: 'Tech Mentor (Bocal Team)',
-    bio: 'Supports technical delivery and apprentice progress on campus.',
-    src: staff07,
-  },
-  {
-    name: 'Deril Okoth',
-    role: 'Communications Lead',
-    bio: 'Leads communications and shares happenings from the Zone01 community.',
-    src: staff08,
-  },
-  {
-    name: 'Daisy Achieng',
-    role: 'Communications Associate',
-    bio: 'Supports communications and community details.',
-    src: staff09,
-  },
-  {
-    name: 'Lydiah Ojowi',
-    role: 'Finance Manager',
-    bio: 'Oversees finance and keeps campus programmes running.',
-    src: staff10,
-  },
-];
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 /** How long each focal card holds before the next one slides in (ms). */
 const AUTOPLAY_MS = 4500;
@@ -112,15 +41,52 @@ const GLOW_HIGH = '0 0 48px rgba(0, 99, 249, 0.95), 0 0 110px rgba(153, 194, 255
 const OurStaff = () => {
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [staff, setStaff] = useState([]);
   const sectionRef = useRef(null);
   const inView = useInView(sectionRef, { amount: 0.35 });
   const reduced = useReducedMotion();
 
-  const count = STAFF.length;
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadStaff = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/staff/`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        const results = Array.isArray(payload) ? payload : payload?.results;
+        if (controller.signal.aborted) return;
+
+        setStaff(
+          (Array.isArray(results) ? results : [])
+            .filter((member) => member?.name)
+            .map((member) => ({
+              id: member.id,
+              name: member.name,
+              role: member.role,
+              bio: member.bio,
+              order: member.order,
+              src: member.photo || null,
+            })),
+        );
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        setStaff([]);
+      }
+    };
+
+    loadStaff();
+    return () => controller.abort();
+  }, []);
+
+  const count = staff.length;
 
   // Autoplay: one step at a time, only while visible, not hovered and motion is OK.
   useEffect(() => {
-    if (reduced || !inView || paused) return undefined;
+    if (reduced || !inView || paused || count === 0) return undefined;
     const timer = window.setTimeout(
       () => setActive((current) => (current + 1) % count),
       AUTOPLAY_MS,
@@ -128,7 +94,12 @@ const OurStaff = () => {
     return () => window.clearTimeout(timer);
   }, [active, inView, paused, reduced, count]);
 
-  const step = (dir) => setActive((current) => (current + dir + count) % count);
+  const step = (dir) => {
+    if (count === 0) return;
+    setActive((current) => (current + dir + count) % count);
+  };
+
+  if (count === 0) return null;
 
   return (
     <section
@@ -160,7 +131,7 @@ const OurStaff = () => {
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
         >
-          {STAFF.map((member, i) => {
+          {staff.map((member, i) => {
             let offset = i - active;
             if (offset > count / 2) offset -= count;
             if (offset < -count / 2) offset += count;
@@ -173,7 +144,7 @@ const OurStaff = () => {
 
             return (
               <motion.button
-                key={member.name}
+                key={member.id ?? member.name}
                 type="button"
                 onClick={() => setActive(i)}
                 onMouseEnter={() => setActive(i)}
@@ -223,13 +194,20 @@ const OurStaff = () => {
                     contain: 'paint',
                   }}
                 >
-                  <img
-                    src={member.src}
-                    alt={member.name}
-                    draggable="false"
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover object-top"
-                  />
+                  {member.src ? (
+                    <img
+                      src={member.src}
+                      alt={member.name}
+                      draggable="false"
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover object-top"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 block bg-gradient-to-br from-[#1D4ED8] via-primary to-[#0A2E7A]"
+                    />
+                  )}
 
                   {/* Name plate — kept on the photo for the cards riding behind */}
                   <span
@@ -284,9 +262,9 @@ const OurStaff = () => {
 
         {/* Index dots */}
         <div className="mt-8 flex flex-wrap items-center justify-center gap-1 md:mt-10">
-          {STAFF.map((member, i) => (
+          {staff.map((member, i) => (
             <button
-              key={member.name}
+              key={member.id ?? member.name}
               type="button"
               onClick={() => setActive(i)}
               aria-label={`Show ${member.name}`}

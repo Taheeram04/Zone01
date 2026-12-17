@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Container } from '../layout.jsx';
 import CommunitySectionHeader from './CommunitySectionHeader.jsx';
 import CommunityImagePlaceholder from './CommunityImagePlaceholder.jsx';
+import BlogArticleDialog from './BlogArticleDialog.jsx';
 import { INITIAL_BLOGS_DATA } from '../../data/community-blogs.data.js';
 import {
   fetchCommunityGroups,
@@ -24,6 +24,8 @@ export default function CommunityBlogsSection() {
   const [blogs, setBlogs] = useState(
     INITIAL_BLOGS_DATA.filter((b) => !b.featured).slice(0, 3),
   );
+  const [fromBackend, setFromBackend] = useState(false);
+  const [activeBlog, setActiveBlog] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -34,7 +36,8 @@ export default function CommunityBlogsSection() {
         const blogPosts = groups.blogs;
 
         if (blogPosts.length > 0 && !controller.signal.aborted) {
-          setBlogs(mapBlogPosts(blogPosts, INITIAL_BLOGS_DATA).slice(0, 3));
+          setBlogs(mapBlogPosts(blogPosts, []));
+          setFromBackend(true);
         }
       } catch {
         // Fall back to initial blogs
@@ -47,9 +50,11 @@ export default function CommunityBlogsSection() {
   }, []);
 
   const displayCards = blogs.slice(0, 3);
-  while (displayCards.length < 3) {
-    const nextItem = INITIAL_BLOGS_DATA[displayCards.length + 1] || INITIAL_BLOGS_DATA[1];
-    displayCards.push(nextItem);
+  if (!fromBackend) {
+    while (displayCards.length < 3) {
+      const nextItem = INITIAL_BLOGS_DATA[displayCards.length + 1] || INITIAL_BLOGS_DATA[1];
+      displayCards.push(nextItem);
+    }
   }
 
   return (
@@ -89,8 +94,9 @@ export default function CommunityBlogsSection() {
       <Container className="relative z-10">
         <div className="w-full">
           <CommunitySectionHeader
-            titleLead="Stories from"
-            titleAccent="the builders"
+            titleLead="BLOGS AND STORIES"
+            viewAllText={blogs.length > 3 ? 'View all blogs' : undefined}
+            viewAllLink={blogs.length > 3 ? '/community/blogs' : undefined}
             dark
           />
 
@@ -99,10 +105,11 @@ export default function CommunityBlogsSection() {
               const tone = blog.tone || (idx === 0 ? 'a' : idx === 1 ? 'c' : 'b');
 
               return (
-                <Link
-                  key={`${blog.id}-${idx}`}
-                  to="/community/blogs"
-                  className="community-lift group flex w-full flex-col gap-3.5 sm:gap-4"
+                <button
+                  key={`${blog.id ?? idx}`}
+                  type="button"
+                  onClick={() => setActiveBlog(blog)}
+                  className="community-lift group flex w-full cursor-pointer flex-col gap-3.5 text-left sm:gap-4"
                 >
                   {/* Arch-shaped cover: top fully curved as a semi-circle arch dome, bottom corners 20px */}
                   <div className="community-thumb relative aspect-[3/4] max-h-[340px] sm:max-h-[360px] lg:max-h-[380px] w-full overflow-hidden rounded-t-full rounded-b-[20px]">
@@ -130,37 +137,17 @@ export default function CommunityBlogsSection() {
 
                     <div className="mt-0.5 flex items-center gap-2 font-mono text-xs text-white">
                       <span className="h-6 w-6 shrink-0 rounded-full bg-white/25" />
-                      <span>{blog.author?.name || '[Author name]'}</span>
+                      <span>{blog.author?.name || '[Author name]'}{blog.dateLong ? ` · ${blog.dateLong}` : ''}</span>
                     </div>
                   </div>
-                </Link>
+                </button>
               );
             })}
           </div>
 
-          {/* View All Blogs - Bottom Right */}
-          <div className="mt-8 flex justify-end sm:mt-10">
-            <Link to="/community/blogs" className="community-pill">
-              <span>View all blogs</span>
-              <i>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-              </i>
-            </Link>
-          </div>
         </div>
       </Container>
+      <BlogArticleDialog blog={activeBlog} onClose={() => setActiveBlog(null)} />
     </section>
   );
 }

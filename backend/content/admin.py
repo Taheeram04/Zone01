@@ -206,7 +206,16 @@ class NewsUpdateAdmin(
 
 @admin.register(ImpactUpdate)
 class ImpactUpdateAdmin(ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin):
-    list_display = ("preview", "title", "report_link", "is_published", "order", "created_at")
+    list_display = (
+        "preview",
+        "title",
+        "author_name",
+        "published_at",
+        "report_link",
+        "is_published",
+        "order",
+        "created_at",
+    )
     list_editable = ("is_published", "order")
     list_filter = ("is_published",)
     search_fields = ("title",)

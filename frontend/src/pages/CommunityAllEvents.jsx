@@ -74,7 +74,6 @@ export default function CommunityAllEvents() {
     <div className="w-full bg-[var(--community-ground)]">
       {/* Hero */}
       <CommunityViewAllHero
-        label="02 — Calendar"
         titleWord1="ALL"
         titleWord2="EVENTS"
         description="Open days, workshops and demo days. Find what is coming up and catch up on what you missed."
@@ -140,8 +139,7 @@ export default function CommunityAllEvents() {
               )}
 
               {visibleEvents.map((event, idx) => {
-                const isFirstUpcoming = isUpcoming && idx === 0;
-
+              
                 return (
                   <Link
                     key={`${event.id}-${idx}`}
@@ -182,12 +180,6 @@ export default function CommunityAllEvents() {
                         }`}
                       >
                         {event.type}
-                        {isFirstUpcoming && (
-                          <span className="flex items-center gap-1.5 text-black">
-                            <i className="community-live" />
-                            Next up
-                          </span>
-                        )}
                       </span>
 
                       <h3 className="community-ttl font-sans text-base font-extrabold uppercase leading-snug tracking-tight text-black sm:text-lg">
