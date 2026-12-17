@@ -4,7 +4,6 @@ import { Container } from '../layout.jsx';
 import CommunitySectionHeader from './CommunitySectionHeader.jsx';
 import CommunityImagePlaceholder from './CommunityImagePlaceholder.jsx';
 import NewsPhotoStack from './NewsPhotoStack.jsx';
-import { INITIAL_NEWS_DATA } from '../../data/community-news.data.js';
 import {
   fetchCommunityGroups,
   fetchNewsUpdates,
@@ -25,7 +24,7 @@ import '../../styles/community.css';
  * - Followed directly by the thin decorative marquee (NEWS, EVENTS, BLOGS, STORIES).
  */
 export default function CommunityNewsSection() {
-  const [items, setItems] = useState(INITIAL_NEWS_DATA);
+  const [items, setItems] = useState([]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,19 +41,15 @@ export default function CommunityNewsSection() {
           ...(newsUpdates || []),
         ];
 
-        if (combined.length > 0 && !controller.signal.aborted) {
-          const mapped = mapNewsPosts(combined, INITIAL_NEWS_DATA);
+        if (controller.signal.aborted) return;
 
-          // Ensure our primary LakeHub story remains featured if no pinned CMS post exists
-          const hasPinned = mapped.some((m) => m.pinned);
-          if (!hasPinned) {
-            setItems([INITIAL_NEWS_DATA[0], ...mapped.slice(0, 4)]);
-          } else {
-            setItems(mapped);
-          }
+        if (combined.length > 0) {
+          setItems(mapNewsPosts(combined, []));
+        } else {
+          setItems([]);
         }
       } catch {
-        // Keep INITIAL_NEWS_DATA if API fails
+        if (!controller.signal.aborted) setItems([]);
       }
     };
 
@@ -63,14 +58,13 @@ export default function CommunityNewsSection() {
     return () => controller.abort();
   }, []);
 
-  const featured = items.find((item) => item.pinned) || items[0] || INITIAL_NEWS_DATA[0];
-  const listRows = items.filter((item) => item.id !== featured.id).slice(0, 4);
+  const featured = items.find((item) => item.pinned) || items[0] || null;
 
-  // If there are less than 4 rows, fill with fallback placeholders
-  while (listRows.length < 4) {
-    const nextIdx = listRows.length + 1;
-    listRows.push(INITIAL_NEWS_DATA[nextIdx] || INITIAL_NEWS_DATA[1]);
-  }
+  if (!featured) return null;
+
+  // Up to 8 items total: 1 featured + 7 list rows. Only backend items are
+  // rendered; the remaining design slots stay empty until CMS posts exist.
+  const listRows = items.filter((item) => item.id !== featured.id).slice(0, 7);
 
   const marqueeWords = ['NEWS', 'EVENTS', 'BLOGS', 'STORIES'];
 
@@ -105,6 +99,8 @@ export default function CommunityNewsSection() {
             <CommunitySectionHeader
               titleLead="Latest from"
               titleAccent="the Zone"
+              viewAllText={items.length > 8 ? 'View all news' : undefined}
+              viewAllLink={items.length > 8 ? '/community/news' : undefined}
             />
 
             <div className="flex flex-col lg:flex-row items-start gap-8 lg:gap-8 xl:gap-10 w-full">
@@ -158,6 +154,19 @@ export default function CommunityNewsSection() {
                   <p className="line-clamp-3 font-mono text-sm leading-relaxed text-[var(--community-muted)]">
                     {featured.excerpt}
                   </p>
+
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-[var(--community-muted)]">
+                    <span>
+                      <strong className="font-semibold text-black">Date:</strong>{' '}
+                      {featured.dateLong || featured.date}
+                    </span>
+                    {featured.authorName ? (
+                      <span>
+                        <strong className="font-semibold text-black">Author:</strong>{' '}
+                        {featured.authorName}
+                      </span>
+                    ) : null}
+                  </div>
 
                   <Link
                     to="/community/news"
@@ -223,27 +232,7 @@ export default function CommunityNewsSection() {
                   );
                 })}
 
-                {/* View All News - Bottom Right */}
-                <div className="mt-6 flex justify-end pt-2 sm:mt-8">
-                  <Link to="/community/news" className="community-pill">
-                    <span>View all news</span>
-                    <i>
-                      <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M5 12h14M13 6l6 6-6 6" />
-                      </svg>
-                    </i>
-                  </Link>
-                </div>
+
               </div>
             </div>
           </div>

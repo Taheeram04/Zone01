@@ -63,12 +63,14 @@ export default function CommunityViewAllHero({
           {/* Title & Intro Row */}
           <div className="mt-7 flex flex-wrap items-end justify-between gap-6 sm:mt-9">
             <div>
-              <span
-                className="community-rise font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--community-blue)] sm:text-[11px]"
-                style={{ animationDelay: '0.1s' }}
-              >
-                {label}
-              </span>
+              {label ? (
+                <span
+                  className="community-rise font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--community-blue)] sm:text-[11px]"
+                  style={{ animationDelay: '0.1s' }}
+                >
+                  {label}
+                </span>
+              ) : null}
               <h1
                 className="community-rise mt-3 font-sans text-[clamp(34px,5vw,68px)] font-extrabold uppercase leading-[1.02] tracking-tight text-black sm:mt-4"
                 style={{ animationDelay: '0.2s' }}

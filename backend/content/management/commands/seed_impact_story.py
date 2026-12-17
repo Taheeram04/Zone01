@@ -21,6 +21,7 @@ from content.models import CommunityPost, ImpactUpdate
 
 STORY_TITLE = "Valencia Digital Summit (VDS+) 2026 - VALENCIA, SPAIN"
 BLOG_SLUG = "valencia-digital-summit-2026"
+NEWS_SLUG = "valencia-digital-summit-news-2026"
 IMAGE_FILENAME = "valencia-digital-summit-2026.webp"
 ASSET_DIR = Path(__file__).resolve().parents[2] / "impact_assets"
 
@@ -42,14 +43,22 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         story = ImpactUpdate.objects.filter(title=STORY_TITLE).first()
         blog = CommunityPost.objects.filter(slug=BLOG_SLUG).first()
+        news = CommunityPost.objects.filter(slug=NEWS_SLUG).first()
 
         if not story:
             self.stderr.write(f"Impact story row not found: {STORY_TITLE}")
         if not blog:
             self.stderr.write(f"Blog post row not found: {BLOG_SLUG}")
+        if not news:
+            self.stderr.write(f"News post row not found: {NEWS_SLUG}")
 
-        if story and story.image_id and (not blog or blog.cover_image_id):
-            self.stdout.write("Valencia story and blog already have images; skipping.")
+        if (
+            story
+            and story.image_id
+            and (not blog or blog.cover_image_id)
+            and (not news or news.cover_image_id)
+        ):
+            self.stdout.write("Valencia story, blog and news already have images; skipping.")
             return
 
         image = story.image if story and story.image_id else None
@@ -73,9 +82,16 @@ class Command(BaseCommand):
             blog.save(update_fields=["cover_image"])
             attached += 1
 
+        if news and not news.cover_image_id:
+            news.cover_image = image
+            news.save(update_fields=["cover_image"])
+            attached += 1
+
         if attached:
             self.stdout.write(
-                self.style.SUCCESS("Attached Valencia Digital Summit image to story and/or blog.")
+                self.style.SUCCESS(
+                    "Attached Valencia Digital Summit image to story, blog and/or news."
+                )
             )
         else:
             self.stdout.write("No images needed updating.")

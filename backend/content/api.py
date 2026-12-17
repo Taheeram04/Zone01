@@ -104,6 +104,8 @@ def serialize_impact(request, item):
     return {
         "id": item.id,
         "title": item.title,
+        "author_name": item.author_name,
+        "published_at": item.published_at.isoformat() if item.published_at else None,
         "image": _media_url(request, item.image),
         "information": item.information,
         "report": report_url,
