@@ -40,6 +40,19 @@ const htmlToParagraphs = (value = '') =>
     .map((paragraph) => paragraph.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
+const storyDateFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+const formatStoryDate = (value) => {
+  if (!value) return '';
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? '' : storyDateFormatter.format(date);
+};
+
 const mapImpactStory = (item, index) => {
   const paragraphs = htmlToParagraphs(item.information || '');
   const fullText = paragraphs.join(' ');
@@ -51,7 +64,8 @@ const mapImpactStory = (item, index) => {
     category: item.report ? 'Impact story · Report' : 'Impact story',
     headline: item.title || '',
     description,
-    author: 'Zone01 Kisumu',
+    author: item.author_name || 'Zone01 Kisumu',
+    date: formatStoryDate(item.published_at),
     image: item.image || null,
     report: item.report || null,
     reportName: item.report_name || null,
@@ -293,7 +307,10 @@ export default function ImpactPage({ children }) {
                     <h3 className="ri-story-headline">{story.headline}</h3>
                     <p className="ri-story-text">{story.description}</p>
                     <div className="ri-story-footer">
-                      <div className="ri-story-author">{story.author}</div>
+                      <div className="ri-story-author">
+                      {story.author}
+                      {story.date ? ` · ${story.date}` : ''}
+                    </div>
                       <button
                         type="button"
                         className="ri-story-readmore"

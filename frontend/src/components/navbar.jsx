@@ -1,6 +1,6 @@
 // components/navbar.jsx
 import { useState, useEffect, useRef } from 'react';
-import { Menu, X, ChevronDown } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import Button from './button.jsx';
 import { Container } from './layout.jsx';
@@ -12,6 +12,7 @@ const navLinks = [
   { label: 'Home', href: '/' },
   { label: 'About Us', href: '/about' },
   { label: 'Community', href: '/community' },
+  { label: 'Careers', href: '/careers' },
   { label: 'Our Impact', href: '/impact' },
   { label: 'Hire Talent', href: '/hire' },
 ];
@@ -22,10 +23,6 @@ export const DONATE_URL =
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [communityDropdownOpen, setCommunityDropdownOpen] = useState(false);
-  const [mobileCommunityOpen, setMobileCommunityOpen] = useState(false);
-  const communityDropdownRef = useRef(null);
-  const hoverTimeoutRef = useRef(null);
   const location = useLocation();
 
   // Navbar flips between dark and light as sections scroll behind it.
@@ -35,62 +32,8 @@ export default function Navbar() {
   const navRef = useRef(null);
 
   const toggleMenu = () => {
-    setMenuOpen((prev) => {
-      if (prev) setMobileCommunityOpen(false);
-      return !prev;
-    });
+    setMenuOpen((prev) => !prev);
   };
-
-  const closeMenus = () => {
-    setCommunityDropdownOpen(false);
-    setMobileCommunityOpen(false);
-    setMenuOpen(false);
-  };
-
-  const handleMouseEnter = () => {
-    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-    setCommunityDropdownOpen(true);
-  };
-
-  const handleMouseLeave = () => {
-    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-    hoverTimeoutRef.current = setTimeout(() => {
-      setCommunityDropdownOpen(false);
-    }, 200);
-  };
-
-  // Clear any pending hover-close timer on unmount.
-  useEffect(
-    () => () => {
-      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-    },
-    [],
-  );
-
-  // Close the Community dropdown on click outside or Escape.
-  useEffect(() => {
-    if (!communityDropdownOpen) return undefined;
-
-    const handleClickOutside = (event) => {
-      if (communityDropdownRef.current && !communityDropdownRef.current.contains(event.target)) {
-        setCommunityDropdownOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setCommunityDropdownOpen(false);
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('touchstart', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('touchstart', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [communityDropdownOpen]);
 
   // Whenever the user scrolls, work out which themed section is behind the
   // navbar. Sections opt in with `data-nav-theme="dark|light"`.
@@ -192,74 +135,6 @@ export default function Navbar() {
                 {navLinks.map((link) => {
                   const isActive = location.pathname === link.href;
 
-                  if (link.label === 'Community') {
-                    return (
-                      <li
-                        key={link.href}
-                        ref={communityDropdownRef}
-                        className="relative"
-                        onMouseEnter={handleMouseEnter}
-                        onMouseLeave={handleMouseLeave}
-                      >
-                        <div className="flex items-center gap-0.5">
-                          <Link
-                            to={link.href}
-                            onClick={() => setCommunityDropdownOpen(false)}
-                            aria-current={isActive ? 'page' : undefined}
-                            aria-haspopup="true"
-                            aria-expanded={communityDropdownOpen}
-                            className={`transition-colors whitespace-nowrap ${
-                              isActive
-                                ? useWhiteLogo
-                                  ? 'text-accent'
-                                  : 'text-primary'
-                                : 'hover:text-primary'
-                            }`}
-                          >
-                            {link.label}
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setCommunityDropdownOpen((prev) => !prev);
-                            }}
-                            aria-expanded={communityDropdownOpen}
-                            aria-haspopup="true"
-                            aria-controls="community-careers-menu"
-                            aria-label="Toggle Community menu"
-                            className="flex cursor-pointer items-center justify-center rounded p-1 -mr-1 transition-colors hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-current"
-                          >
-                            <ChevronDown
-                              aria-hidden="true"
-                              className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                                communityDropdownOpen ? 'rotate-180 text-primary' : ''
-                              }`}
-                            />
-                          </button>
-                        </div>
-
-                        {communityDropdownOpen && (
-                          <div
-                            id="community-careers-menu"
-                            className="absolute top-full left-0 z-50 pt-2"
-                          >
-                            <div className="min-w-[150px] rounded-xl border border-white/10 bg-black-900/90 p-2 shadow-2xl backdrop-blur-md">
-                              <Link
-                                to="/careers"
-                                onClick={() => setCommunityDropdownOpen(false)}
-                                className="block rounded-lg px-3 py-1.5 font-sans text-body-s font-medium text-white/85 whitespace-nowrap transition-colors hover:bg-white/10 hover:text-accent"
-                              >
-                                Careers
-                              </Link>
-                            </div>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  }
-
                   return (
                     <li key={link.href}>
                       <Link
@@ -339,65 +214,6 @@ export default function Navbar() {
                 <ul className="flex flex-col font-sans font-medium text-base text-white divide-y divide-white/10">
                   {navLinks.map((link) => {
                     const isActive = location.pathname === link.href;
-
-                    if (link.label === 'Community') {
-                      return (
-                        <li key={link.href} className="flex flex-col">
-                          <div className="flex items-center justify-between">
-                            <Link
-                              to={link.href}
-                              aria-current={isActive ? 'page' : undefined}
-                              className={`flex min-h-[48px] flex-1 items-center gap-2 rounded-lg px-3 -mx-1 transition-colors active:bg-white/10 ${
-                                isActive ? 'text-accent' : 'text-white'
-                              }`}
-                              onClick={() => {
-                                closeMenus();
-                              }}
-                            >
-                              {link.label}
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMobileCommunityOpen((prev) => !prev);
-                              }}
-                              aria-expanded={mobileCommunityOpen}
-                              aria-controls="mobile-community-careers"
-                              aria-label="Toggle Community careers submenu"
-                              className="p-2 -mr-1 rounded text-white transition-colors hover:text-primary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-current"
-                            >
-                              <ChevronDown
-                                aria-hidden="true"
-                                className={`h-4 w-4 transition-transform duration-200 ${
-                                  mobileCommunityOpen ? 'rotate-180 text-primary' : ''
-                                }`}
-                              />
-                            </button>
-                          </div>
-
-                          {mobileCommunityOpen && (
-                            <ul
-                              id="mobile-community-careers"
-                              className="pl-3 mt-1 mb-2 space-y-1 border-l border-white/20 ml-2"
-                            >
-                              <li>
-                                <Link
-                                  to="/careers"
-                                  className="block py-1.5 text-body-s text-white/80 transition-colors hover:text-primary"
-                                  onClick={() => {
-                                    setMobileCommunityOpen(false);
-                                    setMenuOpen(false);
-                                  }}
-                                >
-                                  Careers
-                                </Link>
-                              </li>
-                            </ul>
-                          )}
-                        </li>
-                      );
-                    }
 
                     return (
                       <li key={link.href}>

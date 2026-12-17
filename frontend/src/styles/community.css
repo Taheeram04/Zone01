@@ -473,3 +473,49 @@
     background-size: 100% 1px !important;
   }
 }
+
+/* Single community article body */
+.community-article-body {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.85;
+  color: var(--community-muted);
+}
+
+.community-article-body p {
+  margin: 0 0 1.15rem;
+}
+
+.community-article-body p:last-child {
+  margin-bottom: 0;
+}
+
+.community-article-body h2,
+.community-article-body h3 {
+  margin: 1.8rem 0 0.8rem;
+  font-family: var(--font-sans);
+  font-weight: 800;
+  line-height: 1.25;
+  color: #000;
+  text-transform: uppercase;
+}
+
+.community-article-body a {
+  color: var(--community-blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.community-article-body ul,
+.community-article-body ol {
+  margin: 0 0 1.15rem 1.4rem;
+  padding: 0;
+}
+
+.community-article-body li {
+  margin-bottom: 0.4rem;
+}
+
+.community-article-body strong {
+  color: #000;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Container } from '../components/layout.jsx';
 import CommunityViewAllHero from '../components/community/CommunityViewAllHero.jsx';
+import BlogArticleDialog from '../components/community/BlogArticleDialog.jsx';
 import CommunityImagePlaceholder from '../components/community/CommunityImagePlaceholder.jsx';
 import { INITIAL_BLOGS_DATA } from '../data/community-blogs.data.js';
 import {
@@ -27,6 +27,7 @@ export default function CommunityAllBlogs() {
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(9);
   const [blogs, setBlogs] = useState(INITIAL_BLOGS_DATA);
+  const [activeBlog, setActiveBlog] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,7 +37,7 @@ export default function CommunityAllBlogs() {
         const groups = await fetchCommunityGroups(controller.signal);
         if (controller.signal.aborted || groups.blogs.length === 0) return;
 
-        const mapped = mapBlogPosts(groups.blogs, INITIAL_BLOGS_DATA);
+        const mapped = mapBlogPosts(groups.blogs, []);
         if (mapped.length > 0) setBlogs(mapped);
       } catch {
         // Keep the editorial fallback if the CMS is unavailable.
@@ -82,7 +83,6 @@ export default function CommunityAllBlogs() {
     <div className="w-full bg-[var(--community-ground)]">
       {/* Hero */}
       <CommunityViewAllHero
-        label="03 — Journal"
         titleWord1="ALL"
         titleWord2="BLOGS"
         description="Ideas, tutorials and reflections from apprentices, mentors and partners across Zone01 Kisumu."
@@ -92,9 +92,10 @@ export default function CommunityAllBlogs() {
       <section className="pb-12 pt-0 sm:pb-16">
         <Container>
           <div className="mx-auto w-full max-w-7xl">
-            <Link
-              to="/community/blogs"
-              className="community-lift flex flex-wrap items-center gap-8 lg:gap-14"
+            <button
+              type="button"
+              onClick={() => setActiveBlog(featuredBlog)}
+              className="community-lift flex w-full cursor-pointer flex-wrap items-center gap-8 text-left lg:gap-14"
             >
               {/* Arch Cover: 3:4, max 340px */}
               <div className="community-thumb relative aspect-[3/4] max-h-[360px] min-w-[min(260px,100%)] flex-[0_1_340px] overflow-hidden rounded-[999px_999px_28px_28px]">
@@ -121,10 +122,14 @@ export default function CommunityAllBlogs() {
                   {featuredBlog.excerpt}
                 </p>
 
-                <div className="flex items-center gap-2.5 font-mono text-xs text-black sm:text-[13px]">
-                  <span className="h-8 w-8 shrink-0 rounded-full bg-[var(--community-soft2)]" />
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-xs text-black sm:text-[13px]">
                   <span>
-                    {featuredBlog.author?.name || '[Author name]'} &middot; {featuredBlog.date}
+                    <strong className="font-semibold">Date:</strong>{' '}
+                    {featuredBlog.dateLong || featuredBlog.date}
+                  </span>
+                  <span>
+                    <strong className="font-semibold">Author:</strong>{' '}
+                    {featuredBlog.author?.name || 'Zone01 Kisumu'}
                   </span>
                 </div>
 
@@ -147,7 +152,7 @@ export default function CommunityAllBlogs() {
                   </i>
                 </span>
               </div>
-            </Link>
+            </button>
           </div>
         </Container>
       </section>
@@ -236,10 +241,11 @@ export default function CommunityAllBlogs() {
                 const tone = blog.tone || (idx % 4 === 0 ? 'a' : idx % 3 === 0 ? 'b' : idx % 2 === 0 ? 'd' : 'c');
 
                 return (
-                  <Link
+                  <button
                     key={`${blog.id}-${idx}`}
-                    to="/community/blogs"
-                    className="community-lift group flex w-full flex-col gap-3.5 sm:gap-4"
+                    type="button"
+                    onClick={() => setActiveBlog(blog)}
+                    className="community-lift group flex w-full cursor-pointer flex-col gap-3.5 text-left sm:gap-4"
                   >
                     {/* Arch-shaped cover: top fully curved as a semi-circle arch dome, bottom corners 20px */}
                     <div className="community-thumb relative aspect-[3/4] max-h-[340px] sm:max-h-[360px] lg:max-h-[380px] w-full overflow-hidden rounded-t-full rounded-b-[20px]">
@@ -267,10 +273,10 @@ export default function CommunityAllBlogs() {
 
                       <div className="mt-0.5 flex items-center gap-2 font-mono text-xs text-black">
                         <span className="h-6 w-6 shrink-0 rounded-full bg-[var(--community-soft2)]" />
-                        <span>{blog.author?.name || '[Author name]'}</span>
+                        <span>{blog.author?.name || '[Author name]'}{blog.dateLong ? ` · ${blog.dateLong}` : ''}</span>
                       </div>
                     </div>
-                  </Link>
+                  </button>
                 );
               })}
             </div>
@@ -306,6 +312,8 @@ export default function CommunityAllBlogs() {
         </div>
       </Container>
     </section>
+
+      <BlogArticleDialog blog={activeBlog} onClose={() => setActiveBlog(null)} />
     </div>
   );
 }
