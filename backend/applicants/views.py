@@ -4,7 +4,10 @@ import logging
 
 from django.db import IntegrityError
 from rest_framework import status
+from rest_framework.parsers import JSONParser
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from applicants.serializers import ApplicantSerializer
@@ -13,7 +16,17 @@ logger = logging.getLogger(__name__)
 
 
 class ApplicationSubmitView(APIView):
-    """Accepts POST requests from the React application form."""
+    """Accepts POST requests from the React application form.
+
+    Per-IP throttling (see ``API_THROTTLE_APPLICATIONS``) keeps one client from
+    filling the applicants table or triggering a flood of confirmation emails.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    parser_classes = [JSONParser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "applications"
 
     def post(self, request):
         serializer = ApplicantSerializer(data=request.data)

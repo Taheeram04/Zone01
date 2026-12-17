@@ -81,10 +81,12 @@ Add these to `backend/.env` (see `.env.example`):
 | Variable | Purpose |
 | -------- | ------- |
 | `WHATSAPP_VERIFY_TOKEN` | Any secret string. Enter the same value in the Meta dashboard. |
-| `WHATSAPP_ACCESS_TOKEN` | Token that lets the server send messages. |
+| `WHATSAPP_ACCESS_TOKEN` | Permanent System User token that lets the server send messages. |
 | `WHATSAPP_PHONE_NUMBER_ID` | The "Phone number ID" of your WhatsApp sender. |
 | `WHATSAPP_APP_SECRET` | App secret, used to verify webhook signatures. |
-| `WHATSAPP_API_VERSION` | Graph API version (default `v21.0`). |
+| `WHATSAPP_REQUIRE_SIGNATURE` | `true` by default in production. Leave it on. |
+| `WHATSAPP_API_VERSION` | Graph API version (default `v27.0`; older versions expire). |
+| `WHATSAPP_MAX_MESSAGES_PER_MINUTE` | Per-sender message ceiling (default `30`). |
 | `WHATSAPP_DRY_RUN` | `false` by default. Set `true` to log replies instead of sending them. |
 | `WHATSAPP_MATCH_THRESHOLD` | Minimum `0..1` match score before an answer is sent; below it the visitor gets the fallback acknowledgement. |
 | `WHATSAPP_HANDOFF_NUMBER` | Human WhatsApp inbox for unanswered questions (international format, no `+`). |
@@ -103,19 +105,26 @@ Add these to `backend/.env` (see `.env.example`):
 ## 3. Point Meta at the webhook
 
 1. Create a **Meta app** (type *Business*) and add the **WhatsApp** product.
-2. From **WhatsApp → API Setup** copy the **Phone number ID** and a
-   **temporary access token** into `.env` (`WHATSAPP_PHONE_NUMBER_ID`,
-   `WHATSAPP_ACCESS_TOKEN`). Copy the **App secret** from *Settings → Basic*
-   into `WHATSAPP_APP_SECRET`.
-3. Expose the backend on a public HTTPS URL. In production that is your deployed
+2. From **WhatsApp → API Setup** copy the **Phone number ID** (not the phone
+   number itself) into `WHATSAPP_PHONE_NUMBER_ID`. Copy the **App secret** from
+   *Settings → Basic* into `WHATSAPP_APP_SECRET`.
+3. Create a **permanent** token: Business Settings → **System Users** → add a
+   system user → assign the WhatsApp app/assets → **Generate token** with
+   `whatsapp_business_messaging` and `whatsapp_business_management`. Put it in
+   `WHATSAPP_ACCESS_TOKEN`.
+   The "temporary access token" on the API Setup page expires after 24 hours and
+   is the most common reason the bot stops replying.
+4. Expose the backend on a public HTTPS URL. In production that is your deployed
    domain; locally use a tunnel such as `ngrok http 8000`.
-4. In **WhatsApp → Configuration → Webhook**, set:
+5. In **WhatsApp → Configuration → Webhook**, set:
    - **Callback URL**: `https://<your-host>/webhooks/whatsapp/`
+     (the no-slash `/webhooks/whatsapp` is also accepted)
    - **Verify token**: the same value as `WHATSAPP_VERIFY_TOKEN`
    Meta sends a `GET` handshake; the view answers it when the token matches.
-5. **Subscribe** to the `messages` field.
-6. Add the recipient number as a test number (or go live) and send it a text —
-   it should reply with the matching FAQ answer.
+6. **Subscribe** to the `messages` field.
+7. Set the app to **Live** (or add the recipient number as a test number), make
+   sure the business phone number is verified, and send it a text — it should
+   reply with the matching FAQ answer.
 
 The webhook is CSRF-exempt and mounted at `/webhooks/whatsapp/` (outside the
 i18n prefix and the SPA catch-all); unknown API paths still 404 as JSON.
@@ -150,6 +159,34 @@ Run the automated tests:
 3. Send a message from a phone that is allowed to reach the number.
 4. Watch **Admin → WhatsApp messages** to confirm replies are `sent` (statuses
    from Meta, such as delivery failures, are captured there too).
+
+## Troubleshooting: users get no reply
+
+Run the built-in diagnostic first:
+
+```bash
+cd backend
+.venv/bin/python manage.py whatsapp_check
+```
+
+It reports whether each credential is set (without printing secrets), counts
+active FAQs, shows the last outbound statuses/errors, and (by default) validates
+the token and phone-number ID against the Graph API.
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| No inbound rows in the admin | Meta cannot reach the webhook | Check the callback URL is public HTTPS, the verify token matches, and the `messages` field is subscribed |
+| Webhook returns 403 on `GET` | `WHATSAPP_VERIFY_TOKEN` empty/wrong | Set the same value in `.env` and in Meta |
+| Webhook returns 403 on `POST` | `WHATSAPP_APP_SECRET` empty/wrong, or `WHATSAPP_REQUIRE_SIGNATURE=true` with no secret | Copy the app secret from Meta → Settings → Basic into `WHATSAPP_APP_SECRET` |
+| Outbound rows have status `dry_run` | `WHATSAPP_DRY_RUN=true` | Set `WHATSAPP_DRY_RUN=false` and restart |
+| Outbound rows have status `failed` | Missing/expired access token, wrong phone-number ID, or app not live | Run `whatsapp_check`; replace a temporary token with a permanent System User token |
+| Inbound rows exist but no outbound | No matching FAQ and no fallback/handoff | Run `seed_faqs`, add keywords, or set `WHATSAPP_FALLBACK_MESSAGE` |
+| The bot stopped after a day | The 24-hour temporary token expired | Create a permanent System User token |
+| Works for test numbers only | The Meta app is still in Development mode | Switch the app to Live or add each recipient as a test number |
+
+The webhook also accepts the callback URL **without** a trailing slash. There is
+no need to rely on Django's `APPEND_SLASH` redirect, which would drop Meta's POST
+body.
 
 ## Tuning the matching
 

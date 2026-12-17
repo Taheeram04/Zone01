@@ -1,10 +1,15 @@
 """Tests for the WhatsApp FAQ assistant (matching + webhook)."""
 
+import hashlib
+import hmac
 import json
 import urllib.error
 from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 
+from django.core.cache import cache
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -163,6 +168,7 @@ class ComposeReplyTests(TestCase):
 @override_settings(
     WHATSAPP_VERIFY_TOKEN="verify-me",
     WHATSAPP_APP_SECRET="",
+    WHATSAPP_REQUIRE_SIGNATURE=False,
     WHATSAPP_DRY_RUN=True,
     WHATSAPP_WELCOME_MESSAGE="",
 )
@@ -171,6 +177,7 @@ class WebhookTests(TestCase):
         # The matcher is cached at module level; clear it so each test builds
         # one from the rows created inside this (rolled-back) transaction.
         retrieval._cache["matcher"] = None
+        cache.clear()
         self.category = FaqCategory.objects.create(
             slug="application-progress",
             title="Application Progress",
@@ -240,6 +247,31 @@ class WebhookTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_callback_url_without_trailing_slash_still_verifies(self):
+        response = self.client.get(
+            "/webhooks/whatsapp",
+            {
+                "hub.mode": "subscribe",
+                "hub.verify_token": "verify-me",
+                "hub.challenge": "1234",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"1234")
+
+    def test_callback_url_without_trailing_slash_delivers_messages(self):
+        response = self.client.post(
+            "/webhooks/whatsapp",
+            data=json.dumps(self._payload("how do i apply")),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            WhatsAppMessage.objects.filter(direction=WhatsAppMessage.Direction.INBOUND).exists()
+        )
+
     def test_inbound_message_gets_the_matching_answer(self):
         response = self._post(self._payload("how do i apply"))
         self.assertEqual(response.status_code, 200)
@@ -294,6 +326,7 @@ class WebhookTests(TestCase):
 
 @override_settings(
     WHATSAPP_APP_SECRET="",
+    WHATSAPP_REQUIRE_SIGNATURE=False,
     WHATSAPP_DRY_RUN=True,
     WHATSAPP_AI_ENABLED=True,
     WHATSAPP_AI_API_KEY="test-key",
@@ -303,6 +336,7 @@ class WebhookTests(TestCase):
 class AIAnswerTests(TestCase):
     def setUp(self):
         retrieval.clear_cache()
+        cache.clear()
         self.category = FaqCategory.objects.create(
             slug="application-progress",
             title="Application Progress",
@@ -417,6 +451,7 @@ class LanguageDetectionTests(TestCase):
 
 @override_settings(
     WHATSAPP_APP_SECRET="",
+    WHATSAPP_REQUIRE_SIGNATURE=False,
     WHATSAPP_DRY_RUN=True,
     WHATSAPP_AI_ENABLED=False,
     WHATSAPP_WELCOME_MESSAGE="Welcome to Zone01!",
@@ -429,6 +464,7 @@ class WelcomeMessageTests(TestCase):
 
     def setUp(self):
         retrieval.clear_cache()
+        cache.clear()
         self.category = FaqCategory.objects.create(
             slug="application-progress",
             title="Application Progress",
@@ -552,3 +588,211 @@ class WelcomeMessageTests(TestCase):
             self._outbound_bodies(),
             ["Karibu Zone01!", self.item.answer],
         )
+
+
+@override_settings(
+    WHATSAPP_APP_SECRET="",
+    WHATSAPP_REQUIRE_SIGNATURE=True,
+)
+class WebhookSignatureTests(TestCase):
+    """Production webhooks must be signed even when the secret is missing."""
+
+    def test_unsigned_delivery_is_rejected_when_no_secret_is_configured(self):
+        response = self.client.post(
+            reverse("whatsapp_bot:webhook"),
+            data=json.dumps({"entry": []}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(WhatsAppMessage.objects.count(), 0)
+
+    @override_settings(WHATSAPP_APP_SECRET="top-secret")
+    def test_wrong_signature_is_rejected(self):
+        response = self.client.post(
+            reverse("whatsapp_bot:webhook"),
+            data=json.dumps({"entry": []}),
+            content_type="application/json",
+            HTTP_X_HUB_SIGNATURE_256="sha256=deadbeef",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    @override_settings(WHATSAPP_APP_SECRET="top-secret")
+    def test_correct_signature_is_accepted(self):
+        body = json.dumps({"entry": []}).encode("utf-8")
+        digest = hmac.new(b"top-secret", body, hashlib.sha256).hexdigest()
+
+        response = self.client.post(
+            reverse("whatsapp_bot:webhook"),
+            data=body,
+            content_type="application/json",
+            HTTP_X_HUB_SIGNATURE_256=f"sha256={digest}",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+
+@override_settings(
+    WHATSAPP_APP_SECRET="",
+    WHATSAPP_REQUIRE_SIGNATURE=False,
+    WHATSAPP_DRY_RUN=True,
+    WHATSAPP_AI_ENABLED=False,
+    WHATSAPP_WELCOME_MESSAGE="",
+    WHATSAPP_FALLBACK_MESSAGE="",
+    WHATSAPP_MAX_MESSAGES_PER_MINUTE=1000,
+)
+class WebhookPayloadLimitTests(TestCase):
+    """Hostile payloads are bounded before they can reach the database."""
+
+    def setUp(self):
+        retrieval.clear_cache()
+        cache.clear()
+        self.category = FaqCategory.objects.create(
+            slug="application-progress",
+            title="Application Progress",
+        )
+        self.item = FaqItem.objects.create(
+            category=self.category,
+            question="How to apply?",
+            answer="Create an account via Join us.",
+            keywords="apply, sign up, register",
+        )
+
+    def _message(self, index, text="hello"):
+        return {
+            "from": "254700000010",
+            "id": f"wamid.LIMIT{index}",
+            "type": "text",
+            "text": {"body": text},
+        }
+
+    def _post(self, payload):
+        return self.client.post(
+            reverse("whatsapp_bot:webhook"),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+    def test_non_object_payload_is_rejected(self):
+        response = self._post(["not", "an", "object"])
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_oversized_body_is_rejected(self):
+        response = self.client.post(
+            reverse("whatsapp_bot:webhook"),
+            data=json.dumps({"entry": [], "padding": "x" * (views.MAX_WEBHOOK_BYTES + 1)}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 413)
+
+    def test_message_count_is_capped(self):
+        messages = [self._message(index) for index in range(views.MAX_WEBHOOK_MESSAGES + 10)]
+        payload = {"entry": [{"changes": [{"value": {"messages": messages}}]}]}
+
+        response = self._post(payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            WhatsAppMessage.objects.filter(direction=WhatsAppMessage.Direction.INBOUND).count(),
+            views.MAX_WEBHOOK_MESSAGES,
+        )
+
+    def test_oversized_text_is_truncated_before_storage(self):
+        text = "a" * (views.MAX_MESSAGE_CHARS + 500)
+        payload = {"entry": [{"changes": [{"value": {"messages": [self._message(1, text)]}}]}]}
+
+        self._post(payload)
+
+        inbound = WhatsAppMessage.objects.get(direction=WhatsAppMessage.Direction.INBOUND)
+        self.assertEqual(len(inbound.body), views.MAX_MESSAGE_CHARS)
+
+
+@override_settings(
+    WHATSAPP_APP_SECRET="",
+    WHATSAPP_REQUIRE_SIGNATURE=False,
+    WHATSAPP_DRY_RUN=True,
+    WHATSAPP_AI_ENABLED=False,
+    WHATSAPP_WELCOME_MESSAGE="",
+    WHATSAPP_FALLBACK_MESSAGE="",
+    WHATSAPP_MAX_MESSAGES_PER_MINUTE=2,
+)
+class WhatsAppContactRateLimitTests(TestCase):
+    """One sender cannot drive unlimited replies or database writes."""
+
+    def setUp(self):
+        retrieval.clear_cache()
+        cache.clear()
+
+    def _post(self, mid):
+        payload = {
+            "entry": [
+                {
+                    "changes": [
+                        {
+                            "value": {
+                                "messages": [
+                                    {
+                                        "from": "254700000020",
+                                        "id": mid,
+                                        "type": "text",
+                                        "text": {"body": "hello"},
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+        return self.client.post(
+            reverse("whatsapp_bot:webhook"),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+    def test_messages_after_the_allowance_are_ignored(self):
+        for index in range(3):
+            self.assertEqual(self._post(f"wamid.RATE{index}").status_code, 200)
+
+        self.assertEqual(
+            WhatsAppMessage.objects.filter(direction=WhatsAppMessage.Direction.INBOUND).count(),
+            2,
+        )
+
+
+@override_settings(
+    WHATSAPP_DRY_RUN=False,
+    WHATSAPP_ACCESS_TOKEN="",
+    WHATSAPP_PHONE_NUMBER_ID="",
+)
+class WhatsAppClientConfigurationTests(TestCase):
+    def test_sending_without_credentials_raises_a_clear_error(self):
+        with self.assertRaises(views.client.WhatsAppSendError) as raised:
+            views.client.send_text("254700000001", "hello")
+
+        self.assertIn("not configured", str(raised.exception))
+
+
+@override_settings(
+    WHATSAPP_VERIFY_TOKEN="",
+    WHATSAPP_APP_SECRET="",
+    WHATSAPP_ACCESS_TOKEN="",
+    WHATSAPP_PHONE_NUMBER_ID="",
+    WHATSAPP_DRY_RUN=False,
+    WHATSAPP_REQUIRE_SIGNATURE=True,
+)
+class WhatsAppCheckCommandTests(TestCase):
+    def test_check_reports_missing_configuration(self):
+        out = StringIO()
+
+        call_command("whatsapp_check", "--skip-api", stdout=out)
+
+        output = out.getvalue()
+        self.assertIn("WHATSAPP_VERIFY_TOKEN", output)
+        self.assertIn("WHATSAPP_APP_SECRET", output)
+        self.assertIn("WHATSAPP_ACCESS_TOKEN", output)
+        self.assertIn("WHATSAPP_PHONE_NUMBER_ID", output)
+        self.assertIn("MISSING", output)

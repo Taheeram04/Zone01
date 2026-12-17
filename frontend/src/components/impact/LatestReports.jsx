@@ -11,7 +11,10 @@ import q3_2026Cover from '../../assets/reports/q3-2026.webp';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
-const REPORT_COVERS = {
+// Bundled covers are only a visual fallback for the original seeded reports
+// when an editor has not uploaded a cover image in the CMS yet. Future reports
+// (2027, 2030, ...) use whatever cover is uploaded in the backend.
+const LEGACY_COVERS = {
   'Q3 2026 Report': q3_2026Cover,
   'Q2 2026 Report': q2_2026Cover,
   'Q1 2026 Report': q1_2026Cover,
@@ -21,16 +24,8 @@ const REPORT_COVERS = {
   'Q1 2025 Report': q1_2025Cover,
 };
 
-// Front covers shown until editors attach images or PDFs in the CMS.
-const PLACEHOLDER_REPORTS = [
-  { id: 'q3-2026', title: 'Q3 2026 Report', year: 2026, order: 1, cover: q3_2026Cover },
-  { id: 'q2-2026', title: 'Q2 2026 Report', year: 2026, order: 2, cover: q2_2026Cover },
-  { id: 'q1-2026', title: 'Q1 2026 Report', year: 2026, order: 3, cover: q1_2026Cover },
-  { id: 'annual-2025', title: '2025 Annual Report', year: 2025, order: 4, cover: annual2025Cover },
-  { id: 'q3-2025', title: 'Q3 2025 Report', year: 2025, order: 5, cover: q3_2025Cover },
-  { id: 'q2-2025', title: 'Q2 2025 Report', year: 2025, order: 6, cover: q2_2025Cover },
-  { id: 'q1-2025', title: 'Q1 2025 Report', year: 2025, order: 7, cover: q1_2025Cover },
-];
+const INITIAL_REPORTS = [];
+const REFRESH_MS = 60_000;
 
 const dateFormatter = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
@@ -43,20 +38,46 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? '' : dateFormatter.format(date);
 };
 
-const normalizeReport = (report) => ({
-  ...report,
-  year:
-    Number(report.year) ||
-    (report.published_at ? new Date(report.published_at).getFullYear() : new Date().getFullYear()),
-  cover: report.cover || REPORT_COVERS[report.title] || null,
-});
+const timestamp = (value) => {
+  if (!value) return 0;
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+
+const normalizeReport = (report, index) => {
+  const parsedYear = Number(report.year);
+  let year = Number.isInteger(parsedYear) && parsedYear > 0 ? parsedYear : null;
+
+  if (!year && report.published_at) {
+    const published = new Date(report.published_at);
+    if (!Number.isNaN(published.getTime())) year = published.getFullYear();
+  }
+
+  if (!year) year = new Date().getFullYear();
+
+  return {
+    ...report,
+    id: report.id ?? `${year}-${report.title}-${index}`,
+    year,
+    cover: report.cover || LEGACY_COVERS[report.title] || null,
+  };
+};
+
+const orderReports = (a, b) =>
+  b.year - a.year ||
+  (a.order ?? 0) - (b.order ?? 0) ||
+  timestamp(b.published_at) - timestamp(a.published_at) ||
+  String(a.title).localeCompare(String(b.title));
 
 export default function LatestReports() {
-  const [reports, setReports] = useState(PLACEHOLDER_REPORTS);
+  const [reports, setReports] = useState(INITIAL_REPORTS);
+  const [status, setStatus] = useState('loading');
   const [expanded, setExpanded] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
 
     const load = async () => {
       try {
@@ -66,40 +87,37 @@ export default function LatestReports() {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const payload = await response.json();
-        const results = Array.isArray(payload) ? payload : payload.results;
-        if (Array.isArray(results) && results.length > 0) {
-          setReports(results);
-        }
+        const results = Array.isArray(payload) ? payload : payload?.results;
+        if (!active) return;
+
+        // The backend is the single source of truth: adding, editing,
+        // unpublishing or deleting a report is reflected on the next load,
+        // including the empty state when no reports are published.
+        setReports(Array.isArray(results) ? results : INITIAL_REPORTS);
+        setStatus('ready');
       } catch (error) {
-        if (error?.name === 'AbortError') return;
-        // Keep the cover placeholders when the CMS is unreachable.
+        if (error?.name === 'AbortError' || !active) return;
+        setStatus((current) => (current === 'ready' ? 'ready' : 'error'));
       }
     };
 
     load();
-    const timer = window.setInterval(load, 60_000);
+    const timer = window.setInterval(load, REFRESH_MS);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') load();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       controller.abort();
     };
-  }, []);
+  }, [reloadToken]);
 
   const orderedReports = useMemo(
-    () =>
-      reports
-        .map(normalizeReport)
-        .sort(
-          (a, b) =>
-            b.year - a.year ||
-            (a.order ?? 0) - (b.order ?? 0) ||
-            a.title.localeCompare(b.title)
-        ),
+    () => reports.map(normalizeReport).sort(orderReports),
     [reports]
   );
 
@@ -132,12 +150,41 @@ export default function LatestReports() {
           </p>
         </header>
 
+        {orderedReports.length === 0 && status === 'loading' ? (
+          <div className="impact-reports-state" role="status" aria-live="polite">
+            <span className="impact-reports-spinner" aria-hidden="true" />
+            Loading reports...
+          </div>
+        ) : null}
+
+        {orderedReports.length === 0 && status === 'error' ? (
+          <div className="impact-reports-state" role="alert">
+            We could not load the latest reports right now.
+            <button
+              type="button"
+              className="impact-reports-retry"
+              onClick={() => {
+                setStatus('loading');
+                setReloadToken((value) => value + 1);
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
+
+        {orderedReports.length === 0 && status === 'ready' ? (
+          <div className="impact-reports-state" role="status">
+            No reports have been published yet. Check back soon.
+          </div>
+        ) : null}
+
         {groupedReports.map(([year, yearReports]) => (
           <div className="impact-reports-year" key={year}>
             <h3 className="impact-reports-year-title">{year}</h3>
             <div className="impact-reports-grid">
               {yearReports.map((report) => (
-                <article className="impact-report-card" key={report.id || report.title}>
+                <article className="impact-report-card" key={report.id}>
                   <div className="impact-report-cover">
                     {report.cover ? (
                       <img src={report.cover} alt="" loading="lazy" />

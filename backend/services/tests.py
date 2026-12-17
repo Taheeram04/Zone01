@@ -1,9 +1,11 @@
 """Tests for the service catalogue API and model helpers."""
 
+from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
-from services.models import Service
+from services.models import Service, validate_icon
 
 
 class ServiceModelTests(TestCase):
@@ -89,3 +91,36 @@ class ServiceApiTests(TestCase):
         response = self.client.get(reverse("services_api:service-detail", args=["does-not-exist"]))
 
         self.assertEqual(response.status_code, 404)
+
+
+class ServiceIconValidationTests(TestCase):
+    """Uploaded SVG icons must not carry active content."""
+
+    def _svg(self, body):
+        return SimpleUploadedFile(
+            "icon.svg",
+            body.encode("utf-8"),
+            content_type="image/svg+xml",
+        )
+
+    def test_plain_svg_is_accepted(self):
+        validate_icon(self._svg('<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>'))
+
+    def test_script_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            validate_icon(
+                self._svg('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+            )
+
+    def test_event_handler_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            validate_icon(
+                self._svg('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>')
+            )
+
+    def test_oversized_icon_is_rejected(self):
+        file = SimpleUploadedFile(
+            "icon.png", b"x" * (2 * 1024 * 1024 + 1), content_type="image/png"
+        )
+        with self.assertRaises(ValidationError):
+            validate_icon(file)

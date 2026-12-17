@@ -77,9 +77,13 @@ class SearchIndexCoverageTests(TestCase):
                 continue
             for search_field in model_admin.search_fields:
                 target_model, column = resolve_search_field(model, search_field)
+                # Admin proxy models share the concrete model's table and
+                # indexes, but Django keeps ``_meta.indexes`` empty on the
+                # proxy itself.
+                concrete_model = target_model._meta.concrete_model
                 indexed = any(
                     isinstance(index, GinTrigramIndex) and tuple(index.fields) == (column,)
-                    for index in target_model._meta.indexes
+                    for index in concrete_model._meta.indexes
                 )
                 if not indexed:
                     missing.append(f"{model.__name__}.{search_field}")

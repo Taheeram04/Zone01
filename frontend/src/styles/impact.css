@@ -2328,6 +2328,61 @@
   gap: 18px;
 }
 
+.impact-reports-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 32px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+  font-family: var(--brand-font-mono, monospace);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.impact-reports-spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 999px;
+  animation: impact-reports-spin 0.8s linear infinite;
+}
+
+.impact-reports-retry {
+  padding: 10px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-family: var(--brand-font-mono, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.impact-reports-retry:hover {
+  background: #fff;
+  border-color: #fff;
+  color: var(--brand-primary);
+}
+
+@keyframes impact-reports-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .impact-report-card {
   display: flex;
   flex-direction: column;

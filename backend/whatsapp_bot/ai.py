@@ -112,7 +112,8 @@ def _post(payload: dict) -> dict:
     with urllib.request.urlopen(
         request, timeout=float(getattr(settings, "WHATSAPP_AI_TIMEOUT", 20.0))
     ) as response:
-        return json.loads(response.read().decode("utf-8") or "{}")
+        # Cap the response so an oversized provider reply cannot exhaust memory.
+        return json.loads(response.read(1_000_000).decode("utf-8") or "{}")
 
 
 def _extract_text(data: dict) -> str:

@@ -26,6 +26,8 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.cache import cache
+from django.core.exceptions import RequestDataTooBig
 from django.http import (
     HttpResponse,
     HttpResponseBadRequest,
@@ -45,6 +47,23 @@ logger = logging.getLogger(__name__)
 #: WhatsApp's customer-service window. A reply more than 24 hours after the
 #: last inbound message starts a new conversation, so we greet again.
 SESSION_WINDOW = timedelta(hours=24)
+
+#: Hard limits for one delivery. Meta batches a handful of events per call;
+#: these caps stop a forged (or absurdly large) payload from turning one HTTP
+#: request into thousands of database writes.
+MAX_WEBHOOK_BYTES = 1_000_000
+MAX_WEBHOOK_ENTRIES = 10
+MAX_WEBHOOK_CHANGES = 20
+MAX_WEBHOOK_CONTACTS = 100
+MAX_WEBHOOK_MESSAGES = 50
+
+#: WhatsApp text messages are limited to 4096 characters; IDs and profile names
+#: must fit the model columns. Values outside these bounds are dropped or
+#: truncated before they touch the database.
+MAX_MESSAGE_CHARS = 4096
+MAX_WA_ID_LENGTH = 32
+MAX_WA_MESSAGE_ID_LENGTH = 128
+MAX_PROFILE_NAME_LENGTH = 150
 
 #: Bare greetings. They get the welcome message but no FAQ answer.
 GREETING_WORDS = frozenset(
@@ -93,32 +112,74 @@ def _verify(request):
     expected = settings.WHATSAPP_VERIFY_TOKEN or ""
     if mode == "subscribe" and expected and hmac.compare_digest(token, expected):
         return HttpResponse(challenge, content_type="text/plain")
+    logger.warning(
+        "WhatsApp verification failed (mode=%r, verify_token_configured=%s). "
+        "Check WHATSAPP_VERIFY_TOKEN matches the Meta dashboard.",
+        mode,
+        bool(expected),
+    )
     return HttpResponse("Verification failed", status=403, content_type="text/plain")
 
 
 def _signature_ok(request) -> bool:
     """Verify the ``X-Hub-Signature-256`` header against the app secret.
 
-    Signing is skipped when ``WHATSAPP_APP_SECRET`` is unset (local/dev), which
-    keeps the webhook usable without real credentials.
+    When ``WHATSAPP_APP_SECRET`` is unset, unsigned deliveries are accepted only
+    while ``WHATSAPP_REQUIRE_SIGNATURE`` is false (the default only in DEBUG).
+    A production deployment that forgot the secret therefore rejects the
+    webhook instead of letting anyone who knows the URL write conversations and
+    trigger outbound messages.
     """
     secret = settings.WHATSAPP_APP_SECRET
     if not secret:
+        if settings.WHATSAPP_REQUIRE_SIGNATURE:
+            logger.error(
+                "Rejecting WhatsApp webhook: WHATSAPP_APP_SECRET is not configured "
+                "and signature verification is required."
+            )
+            return False
         return True
     header = request.headers.get("X-Hub-Signature-256", "")
     prefix = "sha256="
     if not header.startswith(prefix):
+        logger.warning("WhatsApp webhook rejected: X-Hub-Signature-256 header is missing")
         return False
     expected = hmac.new(secret.encode("utf-8"), request.body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(header[len(prefix) :], expected)
+    if not hmac.compare_digest(header[len(prefix) :], expected):
+        logger.warning(
+            "WhatsApp webhook rejected: signature does not match WHATSAPP_APP_SECRET. "
+            "Check the app secret in the Meta dashboard and the deployment environment."
+        )
+        return False
+    return True
 
 
 def _receive(request):
-    if not _signature_ok(request):
-        return HttpResponse("Invalid signature", status=403, content_type="text/plain")
     try:
-        payload = json.loads(request.body.decode("utf-8") or "{}")
+        announced_size = int(request.META.get("CONTENT_LENGTH") or 0)
+    except (TypeError, ValueError):
+        announced_size = 0
+    if announced_size > MAX_WEBHOOK_BYTES:
+        return HttpResponse("Payload too large", status=413, content_type="text/plain")
+
+    try:
+        if not _signature_ok(request):
+            return HttpResponse("Invalid signature", status=403, content_type="text/plain")
+    except RequestDataTooBig:
+        return HttpResponse("Payload too large", status=413, content_type="text/plain")
+
+    try:
+        raw_body = request.body
+    except RequestDataTooBig:
+        return HttpResponse("Payload too large", status=413, content_type="text/plain")
+    if len(raw_body) > MAX_WEBHOOK_BYTES:
+        return HttpResponse("Payload too large", status=413, content_type="text/plain")
+    try:
+        payload = json.loads(raw_body.decode("utf-8") or "{}")
     except (UnicodeDecodeError, json.JSONDecodeError):
+        logger.warning("WhatsApp webhook rejected: request body is not valid JSON")
+        return HttpResponseBadRequest("Invalid JSON")
+    if not isinstance(payload, dict):
         return HttpResponseBadRequest("Invalid JSON")
     try:
         _process(payload)
@@ -128,17 +189,56 @@ def _receive(request):
 
 
 def _process(payload):
-    """Walk a webhook payload and answer every inbound text message."""
+    """Walk a webhook payload and answer inbound text messages.
+
+    The payload shape is treated as hostile: every collection is type-checked
+    and capped, so a malformed body cannot raise, loop forever or cause an
+    unbounded number of database writes.
+    """
     matcher = get_matcher()
-    for entry in payload.get("entry", []) or []:
-        for change in entry.get("changes", []) or []:
-            value = change.get("value", {}) or {}
-            names = {
-                contact.get("wa_id"): (contact.get("profile") or {}).get("name", "")
-                for contact in value.get("contacts", []) or []
-            }
-            for message in value.get("messages", []) or []:
-                _handle_message(message, names, matcher)
+    entries = payload.get("entry")
+    if not isinstance(entries, list):
+        return
+
+    processed = 0
+    for entry in entries[:MAX_WEBHOOK_ENTRIES]:
+        if not isinstance(entry, dict):
+            continue
+        changes = entry.get("changes")
+        if not isinstance(changes, list):
+            continue
+        for change in changes[:MAX_WEBHOOK_CHANGES]:
+            if not isinstance(change, dict):
+                continue
+            value = change.get("value")
+            if not isinstance(value, dict):
+                continue
+
+            names = {}
+            contacts = value.get("contacts")
+            if isinstance(contacts, list):
+                for contact in contacts[:MAX_WEBHOOK_CONTACTS]:
+                    if not isinstance(contact, dict):
+                        continue
+                    wa_id = contact.get("wa_id")
+                    profile = contact.get("profile")
+                    name = profile.get("name", "") if isinstance(profile, dict) else ""
+                    if isinstance(wa_id, str) and isinstance(name, str):
+                        names[wa_id] = name
+
+            messages = value.get("messages")
+            if not isinstance(messages, list):
+                continue
+            for message in messages:
+                if processed >= MAX_WEBHOOK_MESSAGES:
+                    logger.warning(
+                        "WhatsApp webhook exceeded %s messages; ignoring the rest",
+                        MAX_WEBHOOK_MESSAGES,
+                    )
+                    return
+                processed += 1
+                if isinstance(message, dict):
+                    _handle_message(message, names, matcher)
 
 
 def _compose_reply(text, matcher, language):
@@ -186,6 +286,26 @@ def _starts_new_session(contact) -> bool:
     return timezone.now() - contact.last_seen > SESSION_WINDOW
 
 
+def _contact_rate_limited(wa_id: str) -> bool:
+    """Whether one sender has exceeded the per-minute message allowance.
+
+    Anyone can message the public WhatsApp number, so without a ceiling one
+    person could drive unlimited AI calls, outbound replies and database rows.
+    The counter is intentionally per contact rather than global.
+    """
+    key = f"whatsapp-rate:{wa_id}"
+    limit = settings.WHATSAPP_MAX_MESSAGES_PER_MINUTE
+    try:
+        if cache.add(key, 1, timeout=60):
+            return False
+        count = cache.incr(key)
+    except ValueError:
+        # The key expired between add() and incr(); start a new window.
+        cache.set(key, 1, timeout=60)
+        return False
+    return count > limit
+
+
 def _send_and_record(contact, wa_id, body, matched=None, score=None):
     """Send one outbound message and persist it, logging any delivery error."""
     outbound = WhatsAppMessage(
@@ -213,15 +333,35 @@ def _handle_message(message, names, matcher):
         return
     wa_id = message.get("from")
     wa_message_id = message.get("id")
+    if not isinstance(wa_id, str) or not isinstance(wa_message_id, str):
+        return
+    wa_id = wa_id.strip()
+    wa_message_id = wa_message_id.strip()
     if not wa_id or not wa_message_id:
         return
+    if len(wa_id) > MAX_WA_ID_LENGTH or len(wa_message_id) > MAX_WA_MESSAGE_ID_LENGTH:
+        logger.warning("Ignoring WhatsApp message with an oversized sender or message id")
+        return
+
     # Meta retries deliveries; a known id means we already handled this one.
     if WhatsAppMessage.objects.filter(wa_message_id=wa_message_id).exists():
         return
 
-    body = ((message.get("text") or {}).get("body") or "").strip()
+    if _contact_rate_limited(wa_id):
+        logger.warning("Rate limit reached for WhatsApp contact %s; ignoring message", wa_id)
+        return
+
+    text = message.get("text")
+    raw_body = text.get("body") if isinstance(text, dict) else None
+    if not isinstance(raw_body, str):
+        return
+    body = raw_body.strip()
+    if len(body) > MAX_MESSAGE_CHARS:
+        logger.warning("Truncating an oversized WhatsApp message from %s", wa_id)
+        body = body[:MAX_MESSAGE_CHARS]
     language = detect_language(body)
     name = names.get(wa_id, "")
+    name = name.strip()[:MAX_PROFILE_NAME_LENGTH] if isinstance(name, str) else ""
 
     contact, _created = WhatsAppContact.objects.get_or_create(
         wa_id=wa_id, defaults={"profile_name": name}
@@ -263,6 +403,13 @@ def _handle_message(message, names, matcher):
     fallback = (getattr(settings, "WHATSAPP_FALLBACK_MESSAGE", "") or "").strip()
     if fallback:
         _send_and_record(contact, wa_id, fallback)
+
+    if not fallback and not handoff:
+        logger.warning(
+            "No FAQ/AI answer for %s and neither WHATSAPP_FALLBACK_MESSAGE nor "
+            "WHATSAPP_HANDOFF_NUMBER is configured; the visitor received no reply.",
+            wa_id,
+        )
 
     if handoff:
         forward = f"New WhatsApp question from {name or wa_id} (+{wa_id}):\n\n{body}"

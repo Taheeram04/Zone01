@@ -9,6 +9,7 @@ their searches run against the GIN/trigram indexes on the model.
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
+from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import path, reverse
@@ -20,11 +21,18 @@ from content.forms import PiscineDateBulkAddForm
 from content.models import (
     Article,
     Category,
+    CommunityBlog,
+    CommunityEvent,
+    CommunityPodcast,
     CommunityPost,
+    CommunityPostPhoto,
     CommunityStream,
     FaqCategory,
     FaqItem,
     ImpactUpdate,
+    JobPost,
+    NewsletterSubscriber,
+    NewsPhoto,
     NewsUpdate,
     Page,
     PageSection,
@@ -125,6 +133,32 @@ class StaffMemberAdmin(ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin):
     ordering = ("order", "name")
 
 
+class MaxTenInlineFormSet(BaseInlineFormSet):
+    """Enforce the ten-picture cap on galleries on the server, not just in JS."""
+
+    validate_max = True
+
+
+class NewsPhotoInline(admin.StackedInline):
+    model = NewsPhoto
+    formset = MaxTenInlineFormSet
+    extra = 1
+    max_num = 10
+    fields = ("image", "caption", "order")
+    verbose_name = "news photo"
+    verbose_name_plural = "news photos (up to 10)"
+
+
+class CommunityPostPhotoInline(admin.StackedInline):
+    model = CommunityPostPhoto
+    formset = MaxTenInlineFormSet
+    extra = 1
+    max_num = 10
+    fields = ("image", "caption", "order")
+    verbose_name = "gallery photo"
+    verbose_name_plural = "gallery photos (up to 10)"
+
+
 @admin.register(NewsUpdate)
 class NewsUpdateAdmin(
     ImageReplaceHelpMixin, EditLinkMixin, ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin
@@ -148,6 +182,7 @@ class NewsUpdateAdmin(
     readonly_fields = ("created_at",)
     date_hierarchy = "published_at"
     save_on_top = True
+    inlines = (NewsPhotoInline,)
     fieldsets = (
         (
             "News story",
@@ -221,7 +256,10 @@ class ReportAdmin(ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin):
                 "fields": ("title", "year", "cover", "report", "published_at"),
                 "description": (
                     "Upload a cover image for the card and the PDF for the "
-                    "download. Reports appear automatically after saving."
+                    "download. Reports appear automatically after saving and "
+                    "are grouped under their year — new years such as 2027 or "
+                    "2030 need no code changes. Lower order values appear "
+                    "first within the same year."
                 ),
             },
         ),
@@ -241,6 +279,98 @@ class ReportAdmin(ImagePreviewMixin, TrigramSearchMixin, admin.ModelAdmin):
             '<a href="{}" target="_blank" rel="noopener">Download</a>',
             url,
         )
+
+
+@admin.register(JobPost)
+class JobPostAdmin(EditLinkMixin, TrigramSearchMixin, admin.ModelAdmin):
+    """Create, edit, reorder, publish or delete job applications."""
+
+    list_display = (
+        "title",
+        "location",
+        "employment_type",
+        "application_deadline",
+        "is_published",
+        "order",
+        "edit_link",
+        "delete_link",
+    )
+    list_display_links = ("title",)
+    list_editable = ("is_published", "order")
+    list_filter = ("is_published", "employment_type")
+    search_fields = ("title", "location")
+    trigram_search_fields = ("title", "location")
+    prepopulated_fields = {"slug": ("title",)}
+    readonly_fields = ("created_at", "updated_at")
+    ordering = ("order", "-published_at", "id")
+    date_hierarchy = "published_at"
+    save_on_top = True
+    actions = ("delete_selected",)
+    fieldsets = (
+        (
+            "Job opportunity",
+            {
+                "fields": (
+                    "eyebrow",
+                    "headline",
+                    "title",
+                    "slug",
+                    "location",
+                    "employment_type",
+                    "application_deadline",
+                ),
+                "description": (
+                    "This content appears in the Job Applications section on "
+                    "/careers. Add one row per open role."
+                ),
+            },
+        ),
+        (
+            "Overview",
+            {
+                "fields": ("summary", "about", "why_join"),
+                "description": (
+                    "Leave a blank line between paragraphs. Headings such as "
+                    "About the role and Why join are added automatically."
+                ),
+            },
+        ),
+        (
+            "Role details",
+            {
+                "fields": ("responsibilities", "requirements"),
+                "description": "Write one item per line; each line becomes a bullet.",
+            },
+        ),
+        (
+            "How to apply",
+            {
+                "fields": ("how_to_apply", "apply_email", "subject_line"),
+                "description": (
+                    "The Apply button opens an email to the address above with "
+                    "the subject line. Leave subject blank to use the job title."
+                ),
+            },
+        ),
+        (
+            "Footer details",
+            {
+                "fields": ("website_url", "info_email"),
+                "classes": ("collapse",),
+            },
+        ),
+        (
+            "Publishing",
+            {
+                "fields": ("published_at", "is_published", "order"),
+                "description": (
+                    "Only published jobs appear on the website. Uncheck "
+                    "Published or delete the row to remove it from /careers."
+                ),
+            },
+        ),
+        ("Timestamps", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
+    )
 
 
 class ProjectImageInline(admin.TabularInline):
@@ -319,6 +449,7 @@ class CommunityPostAdmin(
     ordering = ("kind", "-is_featured", "-published_at", "order")
     show_full_result_count = False
     save_on_top = True
+    inlines = (CommunityPostPhotoInline,)
     fieldsets = (
         (
             "Post type",
@@ -337,6 +468,17 @@ class CommunityPostAdmin(
                 "description": (
                     "The featured banner uses the title and summary of the newest "
                     "published news post (or the one marked as featured)."
+                ),
+            },
+        ),
+        (
+            "Card details",
+            {
+                "fields": ("category", "author_name", "read_minutes", "location"),
+                "description": (
+                    "Optional labels used by the frontend cards: category or "
+                    "event type, author/host, blog reading time and event venue. "
+                    "Leave a field blank to keep the design fallback."
                 ),
             },
         ),
@@ -384,6 +526,56 @@ class CommunityPostAdmin(
     )
 
 
+class KindScopedCommunityPostAdmin(CommunityPostAdmin):
+    """Share the community editor but lock each proxy to one post kind."""
+
+    kind = None
+    list_filter = ("platform", "is_published", "is_featured")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(kind=self.kind)
+
+    def get_changeform_initial_data(self, request):
+        data = super().get_changeform_initial_data(request)
+        data["kind"] = self.kind
+        return data
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = super().get_fieldsets(request, obj)
+        return tuple(
+            (
+                title,
+                {
+                    **options,
+                    "fields": tuple(
+                        field for field in options.get("fields", ()) if field != "kind"
+                    ),
+                },
+            )
+            for title, options in fieldsets
+            if title != "Post type"
+        )
+
+    def save_model(self, request, obj, form, change):
+        obj.kind = self.kind
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(CommunityEvent)
+class CommunityEventAdmin(KindScopedCommunityPostAdmin):
+    kind = CommunityPost.Kind.EVENT
+
+
+@admin.register(CommunityBlog)
+class CommunityBlogAdmin(KindScopedCommunityPostAdmin):
+    kind = CommunityPost.Kind.BLOG
+
+
+@admin.register(CommunityPodcast)
+class CommunityPodcastAdmin(KindScopedCommunityPostAdmin):
+    kind = CommunityPost.Kind.PODCAST
+
+
 @admin.register(CommunityStream)
 class CommunityStreamAdmin(admin.ModelAdmin):
     """Turn each Community Hub row (News / Events / Blog / Podcast) on or off."""
@@ -404,6 +596,20 @@ class SiteLinkAdmin(admin.ModelAdmin):
     search_fields = ("label", "url")
     readonly_fields = ("created_at",)
     ordering = ("order", "id")
+
+
+@admin.register(NewsletterSubscriber)
+class NewsletterSubscriberAdmin(TrigramSearchMixin, admin.ModelAdmin):
+    """Read the community mailing list collected by the footer form."""
+
+    list_display = ("email", "source", "is_active", "created_at")
+    list_editable = ("is_active",)
+    list_filter = ("is_active", "source")
+    search_fields = ("email",)
+    trigram_search_fields = ("email",)
+    search_help_text = "Search subscriber email addresses."
+    readonly_fields = ("created_at", "updated_at")
+    ordering = ("-created_at",)
 
 
 @admin.register(PiscineDate)

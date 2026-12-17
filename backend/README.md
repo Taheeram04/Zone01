@@ -31,6 +31,11 @@ Then:
 Log in at `/admin/`, create a page, and publish it. The CMS toolbar appears on
 the frontend when you are logged in, so you can edit content in place.
 
+In production (`DJANGO_DEBUG=false`) staff accounts must enrol a TOTP
+authenticator on first login. Set `DJANGO_ADMIN_PATH` to a long, unguessable
+path in production; the old `/admin/` path then serves a decoy login that logs
+probes. See [`docs/SECURITY.md`](../docs/SECURITY.md) for the full checklist.
+
 ## Configuration
 
 Configuration is read from the environment and may be seeded from `.env`.
@@ -43,6 +48,10 @@ Configuration is read from the environment and may be seeded from `.env`.
 | `DATABASE_URL`         | `postgres://postgres:postgres@localhost:5432/zone01` | PostgreSQL connection URL               |
 | `DB_CONN_MAX_AGE`      | `60`                                                 | Seconds to persist DB connections       |
 | `APP_VERSION`          | `dev`                                                | Version reported by the health endpoint |
+| `DJANGO_ADMIN_PATH`    | `admin`                                              | Admin URL prefix; set a secret value in production (e.g. `zone01-cms-7f3a91`) |
+| `DJANGO_ADMIN_2FA`     | `true` when `DJANGO_DEBUG=false`                     | Require TOTP for every staff/admin account |
+| `DJANGO_ADMIN_HONEYPOT` | `true` when the admin path is moved                 | Serve a decoy login at the old `/admin/` path and log probes |
+| `NUM_PROXIES`          | `1`                                                  | Trusted proxy hops for client-IP extraction |
 | `API_CORS_ALLOWED_ORIGINS` | localhost + `www.zone01kisumu.ke` origins        | Frontend origins allowed to call `/api/` |
 | `API_CORS_ALLOW_ALL`   | `false`                                              | Allow every origin to call `/api/`      |
 | `CSRF_TRUSTED_ORIGINS` | _(empty)_                                            | Full origins trusted for admin forms, e.g. `https://zone01-kisumu-api.fly.dev` |
@@ -62,7 +71,9 @@ From the repository root, `Dockerfile` builds the React SPA into Django and
 `docker-compose.yml` runs the whole product plus PostgreSQL:
 
 ```bash
-make docker-up       # http://localhost:8000
+# The compose stack runs with DEBUG=false, so it requires a real secret:
+DJANGO_SECRET_KEY="$(openssl rand -base64 48)" make docker-up
+# http://localhost:8000
 ```
 
 `render.yaml` deploys the same image as one Render web service. The combined
@@ -311,8 +322,9 @@ under **Admin → WhatsApp assistant**.
 
 ## Content API
 
-The React frontend reads this read-only JSON API. All endpoints are `GET` and
-CORS is controlled by `API_CORS_ALLOWED_ORIGINS`.
+The React frontend reads this JSON API. Most endpoints are read-only `GET`;
+`POST` is limited to the public write endpoints below. CORS is controlled by
+`API_CORS_ALLOWED_ORIGINS`.
 
 | Endpoint           | Returns                                              |
 | ------------------ | ---------------------------------------------------- |
@@ -326,6 +338,14 @@ CORS is controlled by `API_CORS_ALLOWED_ORIGINS`.
 | `/api/pages/`      | published pages with their sections                  |
 | `/api/pages/<slug>/` | a single page by slug, e.g. `/api/pages/about-us/` |
 | `/api/faqs/`       | active FAQ categories with their questions/answers   |
+| `/api/services/`   | Hire Talent service catalogue                        |
+
+Public write endpoints (validated, length-capped and per-IP throttled):
+
+| Endpoint | Accepts |
+| -------- | ------- |
+| `POST /api/applicants/` | `name`, `email`, `phone`, `choice`, `motivation` |
+| `POST /api/newsletter/` | `email` |
 
 Example:
 

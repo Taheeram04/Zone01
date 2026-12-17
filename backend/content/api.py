@@ -29,6 +29,7 @@ from content.models import (
     CommunityStream,
     FaqCategory,
     ImpactUpdate,
+    JobPost,
     NewsUpdate,
     Page,
     Partner,
@@ -71,11 +72,26 @@ def serialize_staff(request, member):
     }
 
 
+def _serialize_gallery(request, photos):
+    """Serialise a related photo manager into the card gallery shape."""
+    return [
+        {
+            "id": photo.id,
+            "image": _media_url(request, photo.image),
+            "caption": photo.caption,
+            "order": photo.order,
+        }
+        for photo in photos
+        if photo.image
+    ]
+
+
 def serialize_news(request, item):
     return {
         "id": item.id,
         "title": item.title,
         "image": _media_url(request, item.image),
+        "gallery": _serialize_gallery(request, item.photos.all()),
         "information": item.information,
         "published_at": item.published_at.isoformat() if item.published_at else None,
         "is_featured": item.is_featured,
@@ -99,6 +115,33 @@ def serialize_impact(request, item):
 def _split_csv(value):
     """Split a comma-separated editor field into a clean list."""
     return [part.strip() for part in (value or "").split(",") if part.strip()]
+
+
+def serialize_job(request, job):
+    return {
+        "id": job.id,
+        "slug": job.slug,
+        "eyebrow": job.eyebrow,
+        "headline": job.headline,
+        "title": job.title,
+        "location": job.location,
+        "employment_type": job.get_employment_type_display() if job.employment_type else "",
+        "summary": job.summary,
+        "about": job.about,
+        "responsibilities": job.responsibilities,
+        "requirements": job.requirements,
+        "why_join": job.why_join,
+        "how_to_apply": job.how_to_apply,
+        "apply_email": job.apply_email,
+        "subject_line": job.email_subject,
+        "application_deadline": (
+            job.application_deadline.isoformat() if job.application_deadline else None
+        ),
+        "website_url": job.website_url or None,
+        "info_email": job.info_email or None,
+        "published_at": job.published_at.isoformat() if job.published_at else None,
+        "order": job.order,
+    }
 
 
 def serialize_report(request, item):
@@ -150,8 +193,13 @@ def serialize_community_post(request, post):
         "title": post.title,
         "slug": post.slug,
         "summary": post.summary,
+        "category": post.category,
+        "author_name": post.author_name,
+        "read_minutes": post.read_minutes,
+        "location": post.location,
         "body": post.body,
         "image": _media_url(request, post.cover_image),
+        "gallery": _serialize_gallery(request, post.photos.all()),
         "video_url": post.video_url or None,
         "external_url": post.external_url or None,
         "platform": post.platform,
@@ -169,7 +217,7 @@ def _grouped_community_posts(request):
     a stable set of tabs/sections without a second lookup.
     """
     grouped = {kind: [] for kind, _ in CommunityPost.Kind.choices}
-    posts = CommunityPost.objects.filter(is_published=True)
+    posts = CommunityPost.objects.filter(is_published=True).prefetch_related("photos")
     for post in posts:
         grouped[post.kind].append(serialize_community_post(request, post))
     return grouped
@@ -302,7 +350,7 @@ def staff_list(request):
 
 @require_GET
 def news_list(request):
-    news = NewsUpdate.objects.filter(is_published=True)
+    news = NewsUpdate.objects.filter(is_published=True).prefetch_related("photos")
     return JsonResponse({"results": [serialize_news(request, n) for n in news]})
 
 
@@ -312,10 +360,23 @@ def impact_list(request):
     return JsonResponse({"results": [serialize_impact(request, i) for i in impact]})
 
 
+def _published_reports():
+    """Published reports, newest year first and editor order within each year."""
+    return Report.objects.filter(is_published=True).order_by(
+        "-year", "order", "-published_at", "id"
+    )
+
+
 @require_GET
 def report_list(request):
-    reports = Report.objects.filter(is_published=True)
+    reports = _published_reports()
     return JsonResponse({"results": [serialize_report(request, r) for r in reports]})
+
+
+@require_GET
+def job_list(request):
+    jobs = JobPost.objects.filter(is_published=True)
+    return JsonResponse({"results": [serialize_job(request, j) for j in jobs]})
 
 
 @require_GET
@@ -375,14 +436,14 @@ def content_index(request):
             "partners": [serialize_partner(request, p) for p in Partner.objects.all()],
             "staff": [serialize_staff(request, s) for s in StaffMember.objects.all()],
             "news": [
-                serialize_news(request, n) for n in NewsUpdate.objects.filter(is_published=True)
+                serialize_news(request, n)
+                for n in NewsUpdate.objects.filter(is_published=True).prefetch_related("photos")
             ],
             "impact": [
                 serialize_impact(request, i) for i in ImpactUpdate.objects.filter(is_published=True)
             ],
-            "reports": [
-                serialize_report(request, r) for r in Report.objects.filter(is_published=True)
-            ],
+            "reports": [serialize_report(request, r) for r in _published_reports()],
+            "jobs": [serialize_job(request, j) for j in JobPost.objects.filter(is_published=True)],
             "projects": [
                 serialize_project(request, p)
                 for p in Project.objects.filter(is_active=True).prefetch_related("gallery")

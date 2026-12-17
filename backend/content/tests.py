@@ -3,6 +3,7 @@ import datetime
 import shutil
 import tempfile
 from datetime import timedelta
+from io import StringIO
 
 from cms.utils.permissions import set_current_user
 from django.contrib import admin
@@ -10,20 +11,28 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from filer.models import File
+from filer.models import Image as FilerImage
 
 from content.admin import PiscineDateAdmin
 from content.forms import PiscineDateBulkAddForm
 from content.models import (
     Article,
     Category,
+    CommunityBlog,
+    CommunityEvent,
+    CommunityPodcast,
     CommunityPost,
+    CommunityPostPhoto,
     CommunityStream,
     ImpactUpdate,
+    JobPost,
+    NewsPhoto,
     NewsUpdate,
     Page,
     PageSection,
@@ -593,6 +602,26 @@ class CommunityApiTests(TestCase):
         self.assertEqual(event["platform"], "instagram")
         self.assertIsNotNone(event["event_date"])
 
+    def test_community_post_exposes_card_fields(self):
+        CommunityPost.objects.create(
+            kind=CommunityPost.Kind.EVENT,
+            title="Open day",
+            slug="open-day-fields",
+            category="Open day",
+            author_name="Host name",
+            read_minutes=4,
+            location="Zone01 Kisumu Campus",
+        )
+
+        response = self.client.get(reverse("content_api:community-list"))
+
+        self.assertEqual(response.status_code, 200)
+        event = response.json()["results"]["event"][0]
+        self.assertEqual(event["category"], "Open day")
+        self.assertEqual(event["author_name"], "Host name")
+        self.assertEqual(event["read_minutes"], 4)
+        self.assertEqual(event["location"], "Zone01 Kisumu Campus")
+
     def test_content_index_includes_community(self):
         CommunityPost.objects.create(kind=CommunityPost.Kind.BLOG, title="A post", slug="a-post")
 
@@ -642,6 +671,212 @@ class CommunityApiTests(TestCase):
         self.assertFalse(event["is_active"])
 
 
+class ReportApiTests(TestCase):
+    def setUp(self):
+        from content.models import Report
+
+        Report.objects.all().delete()
+        self.Report = Report
+
+    def test_report_list_hides_unpublished_and_orders_by_year(self):
+        self.Report.objects.create(
+            title="Q1 2025 Report", year=2025, published_at=datetime.date(2025, 4, 1), order=2
+        )
+        self.Report.objects.create(
+            title="Q1 2030 Report", year=2030, published_at=datetime.date(2030, 4, 1), order=1
+        )
+        self.Report.objects.create(
+            title="Draft 2031 Report", year=2031, is_published=False, order=0
+        )
+
+        response = self.client.get(reverse("content_api:report-list"))
+
+        self.assertEqual(response.status_code, 200)
+        results = response.json()["results"]
+        self.assertEqual(
+            [item["title"] for item in results],
+            ["Q1 2030 Report", "Q1 2025 Report"],
+        )
+        self.assertEqual(results[0]["year"], 2030)
+
+    def test_report_changes_are_reflected_by_the_api(self):
+        report = self.Report.objects.create(title="Q1 2025 Report", year=2025, order=1)
+        self.assertEqual(
+            self.client.get(reverse("content_api:report-list")).json()["results"][0]["title"],
+            "Q1 2025 Report",
+        )
+
+        report.title = "Q1 2025 Impact Report"
+        report.year = 2030
+        report.order = 3
+        report.save()
+
+        item = self.client.get(reverse("content_api:report-list")).json()["results"][0]
+        self.assertEqual(item["title"], "Q1 2025 Impact Report")
+        self.assertEqual(item["year"], 2030)
+        self.assertEqual(item["order"], 3)
+
+        report.delete()
+        self.assertEqual(self.client.get(reverse("content_api:report-list")).json()["results"], [])
+
+    def test_content_index_includes_ordered_reports(self):
+        self.Report.objects.create(title="Older", year=2025, order=1)
+        self.Report.objects.create(title="Newer", year=2030, order=1)
+
+        response = self.client.get(reverse("content_api:content-index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["title"] for item in response.json()["reports"]],
+            ["Newer", "Older"],
+        )
+
+
+class JobApiTests(TestCase):
+    def setUp(self):
+        JobPost.objects.all().delete()
+
+    def test_job_list_returns_only_published_jobs_in_order(self):
+        JobPost.objects.create(
+            title="Second role",
+            slug="second-role",
+            location="Kisumu, Kenya",
+            order=2,
+        )
+        JobPost.objects.create(
+            title="First role",
+            slug="first-role",
+            location="Nairobi, Kenya",
+            order=1,
+        )
+        JobPost.objects.create(
+            title="Hidden role",
+            slug="hidden-role",
+            is_published=False,
+        )
+
+        response = self.client.get(reverse("content_api:job-list"))
+
+        self.assertEqual(response.status_code, 200)
+        results = response.json()["results"]
+        self.assertEqual([job["title"] for job in results], ["First role", "Second role"])
+        self.assertEqual(results[0]["location"], "Nairobi, Kenya")
+        self.assertEqual(results[0]["employment_type"], "Full-time")
+
+    def test_job_post_exposes_all_job_fields(self):
+        JobPost.objects.create(
+            title="Business Development Lead",
+            slug="business-development-lead",
+            location="Nairobi, Kenya",
+            summary="Intro paragraph",
+            about="Role overview",
+            responsibilities="Build relationships.\nDrive revenue.",
+            requirements="Degree.\nFun at parties.",
+            why_join="Build the bridge.",
+            how_to_apply="Send your CV.",
+            apply_email="talent@zone01kisumu.ke",
+            application_deadline=datetime.date(2027, 1, 6),
+        )
+
+        response = self.client.get(reverse("content_api:job-list"))
+
+        self.assertEqual(response.status_code, 200)
+        job = response.json()["results"][0]
+        self.assertEqual(job["slug"], "business-development-lead")
+        self.assertEqual(job["summary"], "Intro paragraph")
+        self.assertEqual(job["about"], "Role overview")
+        self.assertEqual(job["responsibilities"], "Build relationships.\nDrive revenue.")
+        self.assertEqual(job["requirements"], "Degree.\nFun at parties.")
+        self.assertEqual(job["why_join"], "Build the bridge.")
+        self.assertEqual(job["how_to_apply"], "Send your CV.")
+        self.assertEqual(job["apply_email"], "talent@zone01kisumu.ke")
+        self.assertEqual(job["subject_line"], "Business Development Lead")
+        self.assertEqual(job["application_deadline"], "2027-01-06")
+
+    def test_deleting_a_job_removes_it_from_the_api(self):
+        job = JobPost.objects.create(title="Temp role", slug="temp-role")
+        self.assertEqual(len(self.client.get(reverse("content_api:job-list")).json()["results"]), 1)
+
+        job.delete()
+
+        response = self.client.get(reverse("content_api:job-list"))
+        self.assertEqual(response.json()["results"], [])
+
+    def test_content_index_includes_jobs(self):
+        JobPost.objects.create(title="Indexed role", slug="indexed-role")
+
+        response = self.client.get(reverse("content_api:content-index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [job["title"] for job in response.json()["jobs"]],
+            ["Indexed role"],
+        )
+
+    def test_job_post_is_registered_in_the_admin(self):
+        self.assertTrue(admin.site.is_registered(JobPost))
+
+
+class GalleryApiTests(TestCase):
+    PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
+    )
+
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        override = override_settings(MEDIA_ROOT=self.media_dir)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+
+    def _image(self, name):
+        return FilerImage.objects.create(
+            file=ContentFile(self.PNG, name=name),
+            original_filename=name,
+        )
+
+    def test_news_list_exposes_ordered_gallery(self):
+        news = NewsUpdate.objects.create(title="Gallery news")
+        NewsPhoto.objects.create(
+            news=news,
+            image=self._image("second.png"),
+            caption="Second",
+            order=2,
+        )
+        NewsPhoto.objects.create(
+            news=news,
+            image=self._image("first.png"),
+            caption="First",
+            order=1,
+        )
+
+        response = self.client.get(reverse("content_api:news-list"))
+
+        self.assertEqual(response.status_code, 200)
+        gallery = response.json()["results"][0]["gallery"]
+        self.assertEqual([photo["caption"] for photo in gallery], ["First", "Second"])
+        self.assertTrue(all(photo["image"] for photo in gallery))
+
+    def test_community_post_exposes_gallery(self):
+        post = CommunityPost.objects.create(
+            kind=CommunityPost.Kind.NEWS,
+            title="Gallery post",
+            slug="gallery-post",
+        )
+        CommunityPostPhoto.objects.create(
+            post=post,
+            image=self._image("gallery.png"),
+            caption="Community photo",
+        )
+
+        response = self.client.get(reverse("content_api:community-list"))
+
+        self.assertEqual(response.status_code, 200)
+        gallery = response.json()["results"]["news"][0]["gallery"]
+        self.assertEqual(gallery[0]["caption"], "Community photo")
+        self.assertTrue(gallery[0]["image"])
+
+
 class CommunityUploadTests(TestCase):
     """The rich-text editor uploads images/documents straight from the browser."""
 
@@ -650,6 +885,11 @@ class CommunityUploadTests(TestCase):
     )
 
     def setUp(self):
+        # django CMS keeps the current user in a thread-local. Clear it before
+        # each test so a user from the previous (rolled-back) test cannot be
+        # referenced by the CMS post_save signal when this test creates users.
+        set_current_user(None)
+        self.addCleanup(set_current_user, None)
         self.media_dir = tempfile.mkdtemp()
         override = override_settings(MEDIA_ROOT=self.media_dir)
         override.enable()
@@ -712,6 +952,24 @@ class CommunityUploadTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["uploaded"], 0)
 
+    def test_cross_origin_upload_is_rejected(self):
+        user = get_user_model().objects.create_user(
+            username="uploader",
+            password="x",
+            is_staff=True,
+        )
+        self.client.force_login(user)
+
+        response = self.client.post(
+            "/admin/community-upload/?type=image",
+            {"upload": SimpleUploadedFile("news.png", self.PNG, content_type="image/png")},
+            HTTP_HOST="localhost",
+            HTTP_ORIGIN="https://evil.example",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["uploaded"], 0)
+
 
 class AdminEditLinkTests(TestCase):
     """News and community posts can be reopened from their changelists."""
@@ -758,6 +1016,80 @@ class AdminEditLinkTests(TestCase):
             response,
             reverse("admin:site_content_communitypost_delete", args=[post.pk]),
         )
+
+
+@override_settings(DEBUG=True)
+class CommunityKindAdminTests(TestCase):
+    """Events, blogs and podcasts get dedicated, kind-locked admin sections."""
+
+    def setUp(self):
+        set_current_user(None)
+        self.addCleanup(set_current_user, None)
+        self.user = get_user_model().objects.create_superuser(
+            username="kind-editor",
+            email="kind-editor@example.com",
+            password="secret",
+        )
+        self.client.force_login(self.user)
+
+    def test_proxy_models_force_their_kind(self):
+        event = CommunityEvent.objects.create(title="Event", slug="proxy-event")
+        blog = CommunityBlog.objects.create(title="Blog", slug="proxy-blog")
+        podcast = CommunityPodcast.objects.create(title="Podcast", slug="proxy-podcast")
+
+        self.assertEqual(event.kind, CommunityPost.Kind.EVENT)
+        self.assertEqual(blog.kind, CommunityPost.Kind.BLOG)
+        self.assertEqual(podcast.kind, CommunityPost.Kind.PODCAST)
+
+    def test_each_admin_changelist_only_lists_its_own_kind(self):
+        CommunityEvent.objects.create(title="Only event", slug="only-event")
+        CommunityBlog.objects.create(title="Only blog", slug="only-blog")
+        CommunityPodcast.objects.create(title="Only podcast", slug="only-podcast")
+
+        cases = (
+            ("communityevent", "Only event", ("Only blog", "Only podcast")),
+            ("communityblog", "Only blog", ("Only event", "Only podcast")),
+            ("communitypodcast", "Only podcast", ("Only event", "Only blog")),
+        )
+        for model_name, expected, others in cases:
+            response = self.client.get(reverse(f"admin:site_content_{model_name}_changelist"))
+            self.assertContains(response, expected)
+            for other in others:
+                self.assertNotContains(response, other)
+
+    def test_add_forms_hide_the_kind_field_and_keep_the_gallery(self):
+        for model_name in ("communityevent", "communityblog", "communitypodcast"):
+            response = self.client.get(reverse(f"admin:site_content_{model_name}_add"))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, 'name="kind"')
+            self.assertContains(response, "photos (up to 10)")
+
+
+class SeedCommunityContentTests(TestCase):
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media_dir)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+
+    def test_seed_is_idempotent(self):
+        call_command("seed_community_content", stdout=StringIO())
+        first = (
+            CommunityEvent.objects.count(),
+            CommunityBlog.objects.count(),
+            CommunityPodcast.objects.count(),
+        )
+
+        call_command("seed_community_content", stdout=StringIO())
+        second = (
+            CommunityEvent.objects.count(),
+            CommunityBlog.objects.count(),
+            CommunityPodcast.objects.count(),
+        )
+
+        self.assertEqual(first, (5, 3, 2))
+        self.assertEqual(first, second)
 
 
 class CategoryModelTests(TestCase):

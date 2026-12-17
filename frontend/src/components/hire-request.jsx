@@ -14,6 +14,8 @@ import { Container } from './layout.jsx';
 import { HIRE_EMAIL, hireWhatsAppUrl } from '../constants.js';
 import { EMPLOYMENT_TYPES, WORK_ARRANGEMENTS } from './hire.data.js';
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+
 const EMPTY_FORM = {
   name: '',
   organisation: '',
@@ -49,6 +51,35 @@ const FIELD_LABELS = {
   arrangement: 'Work arrangement',
 };
 
+// Mirrors the server-side limits in services/serializers.py.
+const FIELD_LIMITS = {
+  name: 200,
+  organisation: 200,
+  email: 254,
+  roles: 300,
+  skills: 300,
+  notes: 600,
+};
+
+const SINGLE_LINE_FIELDS = new Set(['name', 'organisation', 'email', 'roles', 'skills']);
+const MAX_PEOPLE = 1000;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const NUL_CHAR = String.fromCharCode(0);
+
+/**
+ * Remove NUL bytes and collapse line breaks in fields that end up in an email
+ * header (especially the organisation in the message subject).
+ */
+const cleanValue = (field, value) => {
+  let text = String(value ?? '').split(NUL_CHAR).join('');
+  if (SINGLE_LINE_FIELDS.has(field)) {
+    text = text.replace(/[\r\n]+/g, ' ');
+  }
+  const limit = FIELD_LIMITS[field];
+  return typeof limit === 'number' ? text.slice(0, limit) : text;
+};
+
 const validate = (values) => {
   const errors = {};
 
@@ -58,33 +89,50 @@ const validate = (values) => {
     }
   });
 
-  if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) {
+  Object.entries(FIELD_LIMITS).forEach(([field, limit]) => {
+    if (String(values[field] ?? '').length > limit) {
+      errors[field] = `${FIELD_LABELS[field]} must be ${limit} characters or fewer.`;
+    }
+  });
+
+  if (values.email && !EMAIL_PATTERN.test(values.email)) {
     errors.email = 'Enter a valid work email address.';
   }
 
-  if (values.people && Number(values.people) < 1) {
-    errors.people = 'Enter at least one person.';
+  if (values.people) {
+    const people = Number(values.people);
+    if (!Number.isInteger(people) || people < 1 || people > MAX_PEOPLE) {
+      errors.people = `Enter a whole number between 1 and ${MAX_PEOPLE}.`;
+    }
+  }
+
+  if (values.startDate && !DATE_PATTERN.test(values.startDate)) {
+    errors.startDate = 'Enter a valid date.';
   }
 
   return errors;
 };
 
-const buildBrief = (values) =>
-  [
+const buildBrief = (values) => {
+  const briefValue = (field, fallback = '') =>
+    cleanValue(field, values[field]).trim() || fallback;
+
+  return [
     'New talent request — Zone01 Kisumu',
     '',
-    `Name: ${values.name}`,
-    `Organisation: ${values.organisation}`,
-    `Work email: ${values.email}`,
-    `Roles required: ${values.roles}`,
-    `Skills required: ${values.skills}`,
-    `Number of people: ${values.people}`,
-    `Employment type: ${values.employment}`,
-    `Work arrangement: ${values.arrangement}`,
-    `Approximate start date: ${values.startDate || 'Flexible'}`,
+    `Name: ${briefValue('name')}`,
+    `Organisation: ${briefValue('organisation')}`,
+    `Work email: ${briefValue('email')}`,
+    `Roles required: ${briefValue('roles')}`,
+    `Skills required: ${briefValue('skills')}`,
+    `Number of people: ${briefValue('people')}`,
+    `Employment type: ${briefValue('employment')}`,
+    `Work arrangement: ${briefValue('arrangement')}`,
+    `Approximate start date: ${briefValue('startDate', 'Flexible')}`,
     '',
-    `Additional information: ${values.notes || 'None'}`,
+    `Additional information: ${briefValue('notes', 'None')}`,
   ].join('\n');
+};
 
 const inputClasses = (hasError) =>
   [
@@ -126,44 +174,93 @@ const Field = ({ label, name, error, required = false, children }) => (
 const HireRequest = () => {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
-  const [status, setStatus] = useState('idle'); // idle | sent
+  const [status, setStatus] = useState('idle'); // idle | submitting | sent | error
+  const [submitError, setSubmitError] = useState('');
   const [copied, setCopied] = useState(false);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
-    setForm((previous) => ({ ...previous, [name]: value }));
+    const cleaned = cleanValue(name, value);
+    setForm((previous) => ({ ...previous, [name]: cleaned }));
     setErrors((previous) => {
       if (!previous[name]) return previous;
       const next = { ...previous };
       delete next[name];
       return next;
     });
+    if (status === 'error') {
+      setStatus('idle');
+      setSubmitError('');
+    }
   };
 
   const brief = buildBrief(form);
+  const safeOrganisation =
+    cleanValue('organisation', form.organisation).trim() || 'Zone01 employer';
   const mailtoUrl = `mailto:${HIRE_EMAIL}?subject=${encodeURIComponent(
-    `Talent request — ${form.organisation || 'Zone01 employer'}`,
+    `Talent request — ${safeOrganisation}`,
   )}&body=${encodeURIComponent(brief)}`;
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const nextErrors = validate(form);
+    if (status === 'submitting') return;
 
+    const nextErrors = validate(form);
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
       setStatus('idle');
+      setSubmitError('');
       const firstField = Object.keys(nextErrors)[0];
       document.getElementById(`employer-${firstField}`)?.focus();
       return;
     }
 
     setErrors({});
-    setStatus('sent');
+    setSubmitError('');
+    setStatus('submitting');
 
-    // Hand the request to the visitor's email app, pre-addressed to the
-    // talent team. The success panel keeps a link in case the mail client
-    // does not open automatically.
-    window.location.href = mailtoUrl;
+    try {
+      const response = await fetch(`${API_BASE}/api/services/talent-requests/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          organisation: form.organisation.trim(),
+          email: form.email.trim(),
+          roles: form.roles.trim(),
+          skills: form.skills.trim(),
+          people: Number(form.people),
+          employment: form.employment,
+          arrangement: form.arrangement,
+          start_date: form.startDate || null,
+          notes: form.notes.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (response.status === 429) {
+        setStatus('error');
+        setSubmitError('Too many requests. Please try again later.');
+        return;
+      }
+      if (!response.ok) {
+        const fieldErrors = Object.fromEntries(
+          Object.entries(data.errors || {}).map(([field, messages]) => [
+            field === 'start_date' ? 'startDate' : field,
+            Array.isArray(messages) ? messages.join(' ') : String(messages),
+          ]),
+        );
+        if (Object.keys(fieldErrors).length) setErrors(fieldErrors);
+        setStatus('error');
+        setSubmitError('We could not send your request. Please check the details and try again.');
+        return;
+      }
+
+      setStatus('sent');
+    } catch {
+      setStatus('error');
+      setSubmitError('Network error. Please try again or email us directly.');
+    }
   };
 
   const handleCopy = async () => {
@@ -181,6 +278,7 @@ const HireRequest = () => {
     setForm(EMPTY_FORM);
     setErrors({});
     setStatus('idle');
+    setSubmitError('');
     setCopied(false);
   };
 
@@ -265,13 +363,13 @@ const HireRequest = () => {
                   <Check className="h-7 w-7" aria-hidden="true" />
                 </span>
                 <h3 className="mt-6 font-sans text-cta-headline font-black tracking-tight text-secondary">
-                  Your brief is ready.
+                  Request received.
                 </h3>
                 <p className="body-copy mt-3 max-w-md font-sans text-body-m leading-relaxed text-black-900/65">
-                  We opened your email app with the request pre-filled and
-                  addressed to <strong>{HIRE_EMAIL}</strong> — review and send it
-                  to reach the talent team. If it did not open, use the button
-                  below or copy the brief.
+                  The Zone01 talent team has your brief and will reply to{' '}
+                  <strong>{form.email || 'your work email'}</strong> within five
+                  working days. You can also keep a copy by email or copy the
+                  brief below.
                 </p>
 
                 <div className="mt-7 flex flex-col gap-3 sm:flex-row">
@@ -280,7 +378,7 @@ const HireRequest = () => {
                     className="inline-flex items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 font-sans text-body-m font-semibold text-white transition-colors hover:bg-primary/90"
                   >
                     <Mail className="h-4 w-4" aria-hidden="true" />
-                    Email the brief
+                    Email a copy
                   </a>
                 </div>
 
@@ -300,7 +398,7 @@ const HireRequest = () => {
                     </span>
                   </button>
                   <span className="font-mono text-body-s text-black-900/70">
-                    Same text as the email
+                    Same text as the request
                   </span>
                 </div>
 
@@ -309,7 +407,7 @@ const HireRequest = () => {
                   onClick={handleReset}
                   className="mt-6 w-fit font-mono text-body-s text-secondary/50 underline-offset-4 hover:text-secondary hover:underline"
                 >
-                  Edit this brief
+                  Start a new request
                 </button>
               </div>
             ) : (
@@ -321,6 +419,7 @@ const HireRequest = () => {
                       name="name"
                       type="text"
                       autoComplete="name"
+                      maxLength={FIELD_LIMITS.name}
                       value={form.name}
                       onChange={handleChange}
                       aria-invalid={Boolean(errors.name)}
@@ -341,6 +440,7 @@ const HireRequest = () => {
                       name="organisation"
                       type="text"
                       autoComplete="organization"
+                      maxLength={FIELD_LIMITS.organisation}
                       value={form.organisation}
                       onChange={handleChange}
                       aria-invalid={Boolean(errors.organisation)}
@@ -364,6 +464,7 @@ const HireRequest = () => {
                         name="email"
                         type="email"
                         autoComplete="email"
+                        maxLength={FIELD_LIMITS.email}
                         value={form.email}
                         onChange={handleChange}
                         aria-invalid={Boolean(errors.email)}
@@ -385,6 +486,7 @@ const HireRequest = () => {
                         id="employer-roles"
                         name="roles"
                         type="text"
+                        maxLength={FIELD_LIMITS.roles}
                         value={form.roles}
                         onChange={handleChange}
                         aria-invalid={Boolean(errors.roles)}
@@ -406,6 +508,7 @@ const HireRequest = () => {
                         id="employer-skills"
                         name="skills"
                         type="text"
+                        maxLength={FIELD_LIMITS.skills}
                         value={form.skills}
                         onChange={handleChange}
                         aria-invalid={Boolean(errors.skills)}
@@ -429,6 +532,7 @@ const HireRequest = () => {
                       name="people"
                       type="number"
                       min="1"
+                      max={MAX_PEOPLE}
                       inputMode="numeric"
                       value={form.people}
                       onChange={handleChange}
@@ -493,14 +597,22 @@ const HireRequest = () => {
                     </select>
                   </Field>
 
-                  <Field label="Approx. start date (optional)" name="startDate">
+                  <Field
+                    label="Approx. start date (optional)"
+                    name="startDate"
+                    error={errors.startDate}
+                  >
                     <input
                       id="employer-startDate"
                       name="startDate"
                       type="date"
                       value={form.startDate}
                       onChange={handleChange}
-                      className={inputClasses(false)}
+                      aria-invalid={Boolean(errors.startDate)}
+                      aria-describedby={
+                        errors.startDate ? 'employer-startDate-error' : undefined
+                      }
+                      className={inputClasses(errors.startDate)}
                     />
                   </Field>
 
@@ -508,15 +620,18 @@ const HireRequest = () => {
                     <Field
                       label="Additional information (optional)"
                       name="notes"
+                      error={errors.notes}
                     >
                       <textarea
                         id="employer-notes"
                         name="notes"
                         rows="3"
-                        maxLength="600"
+                        maxLength={FIELD_LIMITS.notes}
                         value={form.notes}
                         onChange={handleChange}
-                        className={`${inputClasses(false)} resize-y`}
+                        aria-invalid={Boolean(errors.notes)}
+                        aria-describedby={errors.notes ? 'employer-notes-error' : undefined}
+                        className={`${inputClasses(errors.notes)} resize-y`}
                         placeholder="Timelines, seniority, team context or anything else we should know."
                       />
                     </Field>
@@ -533,18 +648,31 @@ const HireRequest = () => {
                   </p>
                 )}
 
+                {submitError && (
+                  <p
+                    role="alert"
+                    className="mt-5 rounded-lg bg-red-50 px-4 py-3 font-sans text-body-m text-red-700"
+                  >
+                    {submitError}{' '}
+                    <a href={mailtoUrl} className="font-semibold underline">
+                      Email {HIRE_EMAIL}
+                    </a>
+                  </p>
+                )}
+
                 <button
                   type="submit"
-                  className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3.5 font-sans text-body-m font-semibold text-white transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2"
+                  disabled={status === 'submitting'}
+                  className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3.5 font-sans text-body-m font-semibold text-white transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70"
                 >
-                  Request a talent shortlist
+                  {status === 'submitting' ? 'Sending request...' : 'Request a talent shortlist'}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
 
                 <p className="mt-3 text-center font-sans text-[11px] leading-relaxed text-black-900/70">
-                  Submitting opens your email app with the brief pre-filled and
-                  addressed to {HIRE_EMAIL}, so you can review it before sending.
-                  We only use these details to respond to your request.
+                  Your request is sent securely to the talent team at{' '}
+                  {HIRE_EMAIL}. We only use these details to respond to your
+                  request.
                 </p>
               </form>
             )}

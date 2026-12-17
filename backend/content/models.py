@@ -32,9 +32,11 @@ indexes declared with :class:`core.indexes.GinTrigramIndex`.
 """
 
 import datetime
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from djangocms_text.fields import HTMLField
@@ -51,6 +53,35 @@ PISCINE_START_TIME = datetime.time(9, 0)
 def current_year():
     """Return the current year for date-based model defaults."""
     return timezone.now().year
+
+
+#: Schemes safe to place in an ``href``. Values like ``javascript:`` or
+#: ``data:`` would let an editor (or a compromised editor account) run script
+#: when a visitor clicks a CMS-managed link.
+SAFE_LINK_SCHEMES = {"http", "https", "mailto", "tel"}
+
+
+def validate_safe_url(value):
+    """Allow internal paths, fragment links and known-safe URL schemes only."""
+    value = (value or "").strip()
+    if not value:
+        return
+    if any(char in value for char in "\x00\r\n\t "):
+        raise ValidationError("Links cannot contain whitespace or control characters.")
+    if value.startswith("#"):
+        return
+    if value.startswith("/") and not value.startswith("//"):
+        return
+
+    parsed = urlparse(value)
+    scheme = (parsed.scheme or "").lower()
+    if scheme in {"http", "https"} and parsed.netloc:
+        return
+    if scheme in {"mailto", "tel"} and parsed.path:
+        return
+    raise ValidationError(
+        "Use a path starting with / (e.g. /hire), a #fragment, or an http(s), mailto or tel URL."
+    )
 
 
 class OrderedContent(models.Model):
@@ -154,6 +185,34 @@ class NewsUpdate(OrderedContent):
         return self.title
 
 
+class NewsPhoto(OrderedContent):
+    """A picture in a news story's gallery (up to 10 per story)."""
+
+    news = models.ForeignKey(
+        NewsUpdate,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    image = FilerImageField(
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="news_photo_images",
+    )
+    caption = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional caption shown with the picture.",
+    )
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "news photo"
+        verbose_name_plural = "news photos"
+
+    def __str__(self):
+        return self.caption or f"Photo for {self.news.title}"
+
+
 class ImpactUpdate(OrderedContent):
     """An impact story shown on the website."""
 
@@ -230,6 +289,120 @@ class Report(OrderedContent):
 
     def __str__(self):
         return self.title
+
+
+class JobPost(OrderedContent):
+    """A job opportunity shown in the Careers page "Job Applications" section.
+
+    Editors create, edit and delete vacancies from the Django admin. Only
+    published rows are exposed by the public API, so unpublishing or deleting
+    a post removes it from the website immediately.
+    """
+
+    class EmploymentType(models.TextChoices):
+        FULL_TIME = "full_time", "Full-time"
+        PART_TIME = "part_time", "Part-time"
+        CONTRACT = "contract", "Contract"
+        INTERNSHIP = "internship", "Internship"
+
+    eyebrow = models.CharField(
+        max_length=80,
+        blank=True,
+        default="Career Opportunity",
+        help_text='Small label above the headline, e.g. "Career Opportunity".',
+    )
+    headline = models.CharField(
+        max_length=120,
+        blank=True,
+        default="We're Hiring!",
+        help_text='Short callout above the job title, e.g. "We\'re Hiring!".',
+    )
+    title = models.CharField(max_length=200)
+    slug = models.SlugField(
+        max_length=200,
+        unique=True,
+        help_text="URL-safe identifier, generated from the title.",
+    )
+    location = models.CharField(
+        max_length=150,
+        blank=True,
+        help_text="Job location, e.g. Nairobi, Kenya.",
+    )
+    employment_type = models.CharField(
+        max_length=30,
+        choices=EmploymentType.choices,
+        blank=True,
+        default=EmploymentType.FULL_TIME,
+    )
+    summary = models.TextField(
+        blank=True,
+        help_text="Intro shown under the title. Leave a blank line between paragraphs.",
+    )
+    about = models.TextField(
+        blank=True,
+        help_text="About the role. Leave a blank line between paragraphs.",
+    )
+    responsibilities = models.TextField(
+        blank=True,
+        help_text="One responsibility per line; each line becomes a bullet.",
+    )
+    requirements = models.TextField(
+        blank=True,
+        help_text="One requirement per line; each line becomes a bullet.",
+    )
+    why_join = models.TextField(
+        blank=True,
+        help_text="Why join Zone01. Leave a blank line between paragraphs.",
+    )
+    how_to_apply = models.TextField(
+        blank=True,
+        help_text="How to apply. Leave a blank line between paragraphs.",
+    )
+    apply_email = models.EmailField(
+        blank=True,
+        default="talent@zone01kisumu.ke",
+        help_text="Where applications are sent.",
+    )
+    subject_line = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Email subject line for applications. Defaults to the job title.",
+    )
+    application_deadline = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Optional application deadline shown on the card.",
+    )
+    website_url = models.URLField(
+        blank=True,
+        default="https://zone01kisumu.ke",
+    )
+    info_email = models.EmailField(
+        blank=True,
+        default="info@zone01kisumu.ke",
+    )
+    is_published = models.BooleanField(
+        default=True,
+        help_text="Uncheck to hide this job from the Careers page.",
+    )
+    published_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "job post"
+        verbose_name_plural = "job posts"
+        ordering = ["order", "-published_at", "id"]
+        indexes = [
+            GinTrigramIndex(fields=["title"], name="jobpost_title_trgm"),
+            GinTrigramIndex(fields=["location"], name="jobpost_location_trgm"),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def email_subject(self):
+        return self.subject_line or self.title
 
 
 class Project(OrderedContent):
@@ -367,6 +540,28 @@ class CommunityPost(OrderedContent):
         blank=True,
         help_text="One-line teaser shown on the collapsed row and cards.",
     )
+    category = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text=(
+            "Optional card label: news category, event type, blog category, or podcast series."
+        ),
+    )
+    author_name = models.CharField(
+        max_length=120,
+        blank=True,
+        help_text="Optional author or host name shown on blog and podcast cards.",
+    )
+    read_minutes = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Optional reading time for blog cards, in minutes.",
+    )
+    location = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional venue or address shown on event cards.",
+    )
     body = HTMLField(
         blank=True,
         configuration="COMMUNITY_POST_EDITOR",
@@ -427,6 +622,98 @@ class CommunityPost(OrderedContent):
         return f"{self.get_kind_display()}: {self.title}"
 
 
+class _KindManager(models.Manager):
+    kind = None
+
+    def get_queryset(self):
+        return super().get_queryset().filter(kind=self.kind)
+
+
+class CommunityEventManager(_KindManager):
+    kind = CommunityPost.Kind.EVENT
+
+
+class CommunityBlogManager(_KindManager):
+    kind = CommunityPost.Kind.BLOG
+
+
+class CommunityPodcastManager(_KindManager):
+    kind = CommunityPost.Kind.PODCAST
+
+
+class CommunityEvent(CommunityPost):
+    """Admin proxy so events get their own menu entry and filtered list."""
+
+    objects = CommunityEventManager()
+
+    class Meta:
+        proxy = True
+        verbose_name = "event"
+        verbose_name_plural = "events"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.EVENT
+        super().save(*args, **kwargs)
+
+
+class CommunityBlog(CommunityPost):
+    """Admin proxy so blog posts get their own menu entry and filtered list."""
+
+    objects = CommunityBlogManager()
+
+    class Meta:
+        proxy = True
+        verbose_name = "blog post"
+        verbose_name_plural = "blog posts"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.BLOG
+        super().save(*args, **kwargs)
+
+
+class CommunityPodcast(CommunityPost):
+    """Admin proxy so podcast episodes get their own menu entry and list."""
+
+    objects = CommunityPodcastManager()
+
+    class Meta:
+        proxy = True
+        verbose_name = "podcast episode"
+        verbose_name_plural = "podcast episodes"
+
+    def save(self, *args, **kwargs):
+        self.kind = CommunityPost.Kind.PODCAST
+        super().save(*args, **kwargs)
+
+
+class CommunityPostPhoto(OrderedContent):
+    """A gallery picture for a community post (up to 10 per post)."""
+
+    post = models.ForeignKey(
+        CommunityPost,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    image = FilerImageField(
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="community_post_photo_images",
+    )
+    caption = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional caption shown with the picture.",
+    )
+
+    class Meta(OrderedContent.Meta):
+        verbose_name = "community post photo"
+        verbose_name_plural = "community post photos"
+
+    def __str__(self):
+        return self.caption or f"Photo for {self.post.title}"
+
+
 class CommunityStream(models.Model):
     """Visibility switch for one stream of the Community Hub.
 
@@ -475,6 +762,7 @@ class SiteLink(OrderedContent):
     label = models.CharField(max_length=100)
     url = models.CharField(
         max_length=500,
+        validators=[validate_safe_url],
         help_text="Internal path (e.g. /about) or a full external URL (https://...).",
     )
     is_active = models.BooleanField(default=True, help_text="Uncheck to hide from the website.")
@@ -731,6 +1019,7 @@ class PageSection(models.Model):
     cta_url = models.CharField(
         max_length=500,
         blank=True,
+        validators=[validate_safe_url],
         help_text="Optional button target: a path (/hire-talent) or full URL.",
     )
     order = models.PositiveIntegerField(
@@ -827,3 +1116,43 @@ class FaqItem(OrderedContent):
     def answer_for(self, language: str) -> str:
         """Return the answer in ``language``, falling back to the default answer."""
         return self.translation_for(language).get("answer") or self.answer
+
+
+class NewsletterSubscriber(models.Model):
+    """An email address that asked to join the Zone01 community list.
+
+    Addresses are normalised to lower case by the API before saving so the
+    unique constraint also prevents case-only duplicates. The table never stores
+    anything the visitor did not type (no request bodies, headers or scripts),
+    and the field is capped at the standard 254-character email length.
+    """
+
+    email = models.EmailField(
+        max_length=254,
+        unique=True,
+        help_text="The subscriber's email address.",
+    )
+    source = models.CharField(
+        max_length=32,
+        default="footer",
+        blank=True,
+        help_text="Where the sign-up came from (e.g. footer).",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text="Uncheck to stop sending this address the community newsletter.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "newsletter subscriber"
+        verbose_name_plural = "newsletter subscribers"
+        indexes = [
+            # Keeps the admin's default (trigram) search index-backed.
+            GinTrigramIndex(fields=["email"], name="newsletter_email_trgm"),
+        ]
+
+    def __str__(self):
+        return self.email

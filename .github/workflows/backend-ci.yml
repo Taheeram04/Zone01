@@ -56,6 +56,14 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
+      - name: Audit Python dependencies
+        # GHSA-m7hp-ffpv-6jhv has no fixed 5.0.x release yet. It only affects
+        # multi-site installs with the permission cache enabled; this project is
+        # single-site and sets CMS_CACHE_DURATIONS["permissions"] = 0.
+        run: >
+          pip-audit -r requirements.txt --no-deps --disable-pip
+          --ignore-vuln GHSA-m7hp-ffpv-6jhv
+
       - name: Lint
         run: ruff check .
 
@@ -64,6 +72,15 @@ jobs:
 
       - name: Django system checks
         run: python manage.py check
+
+      - name: Django deployment security checks
+        env:
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: ci-deploy-check-only-secret-key-0123456789abcdef
+          DJANGO_ALLOWED_HOSTS: example.com
+          DJANGO_SECURE_SSL_REDIRECT: "true"
+          DJANGO_ADMIN_2FA: "true"
+        run: python manage.py check --deploy
 
       - name: Check for missing migrations
         run: python manage.py makemigrations --check --dry-run
