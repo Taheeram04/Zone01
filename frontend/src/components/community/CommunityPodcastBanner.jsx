@@ -32,7 +32,21 @@ const PODCAST_CARDS = [
     description:
       'Placeholder description detailing upcoming conversations with learners, ecosystem partners, and industry leaders across Western Kenya.',
     image: podcastPlaceholder,
-    imageAlt: 'In The Zone Podcast — Episode Placeholder',
+    imageAlt: 'In The Zone Podcast — Episode 1 Placeholder',
+    ctaText: 'Watch on YouTube',
+    ctaUrl: PODCAST_PLAYLIST_URL,
+  },
+  {
+    id: 'podcast-ep-03-placeholder',
+    badge: 'Coming soon',
+    label: 'In The Zone Podcast',
+    titleLead: 'Building From',
+    titleAccent: 'Kisumu',
+    subtitle: 'Episode 3 · Hosted by [Host Name]',
+    description:
+      'Placeholder description exploring apprentice journeys, software craftsmanship, and tech innovation emerging from the Zone01 Kisumu campus.',
+    image: podcastPlaceholder,
+    imageAlt: 'In The Zone Podcast — Episode 3 Placeholder',
     ctaText: 'Watch on YouTube',
     ctaUrl: PODCAST_PLAYLIST_URL,
   },
@@ -41,32 +55,31 @@ const PODCAST_CARDS = [
 /**
  * Community Podcast Section
  *
- * Renders the podcast cards side by side in a responsive grid:
+ * Renders three podcast cards side by side in a responsive 3-column grid:
  * - Card 1: Featured episode (Episode 2 — Accelerating Action)
- * - Card 2: Placeholder card with placeholder text and artwork
- * Both cards feature the dark navy background (#06182E), blurred ambient backdrop,
- * artwork container with badge, episode metadata, and pill CTA buttons.
+ * - Cards 2 & 3: Upcoming episode placeholder cards with placeholder text and artwork
+ * All cards follow the Zone01 brand design tokens (--brand-navy, --brand-navy-deep,
+ * --brand-primary, --brand-tint, --brand-tint-strong) from brand-tokens.css.
  */
 export default function CommunityPodcastBanner() {
   return (
     <section
       id="community-podcasts"
       aria-labelledby="community-podcasts-header"
-      className="w-full bg-[var(--community-soft)] py-16 sm:py-20 md:py-24"
+      className="w-full bg-[var(--brand-tint)] py-16 sm:py-20 md:py-24"
     >
       <Container>
         <div className="w-full">
           <CommunitySectionHeader
-            step="04 — Podcasts"
             titleLead="Voices from"
             titleAccent="the Zone"
           />
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-8">
             {PODCAST_CARDS.map((card) => (
               <div
                 key={card.id}
-                className="group relative flex min-h-[500px] flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#06182E] shadow-[0_25px_60px_-24px_rgba(9,44,62,0.6)] transition-transform duration-300 hover:-translate-y-1 sm:min-h-[520px] sm:rounded-[32px]"
+                className="group relative flex flex-col overflow-hidden rounded-[28px] border border-[var(--brand-blue-700)]/60 bg-[var(--brand-navy)] shadow-[0_24px_48px_-20px_rgba(10,46,122,0.45)] transition-all duration-300 hover:-translate-y-1 hover:border-[var(--brand-primary)] hover:shadow-[0_28px_56px_-18px_rgba(0,99,249,0.45)]"
               >
                 {/* Subtle blurred ambient backdrop using the podcast cover */}
                 <div
@@ -80,40 +93,38 @@ export default function CommunityPodcastBanner() {
                 />
 
                 {/* Top: Podcast artwork with badge */}
-                <div className="relative z-10 flex min-h-[220px] items-center justify-center bg-[#041224]/80 p-6 sm:min-h-[240px] sm:p-8">
+                <div className="relative z-10 flex min-h-[140px] items-center justify-center bg-[var(--brand-navy-deep)]/65 p-5 sm:min-h-[155px] sm:p-6">
                   <img
                     src={card.image}
                     alt={card.imageAlt}
-                    className="mx-auto block h-[180px] w-auto max-w-[200px] rounded-xl object-contain shadow-[0_16px_36px_-16px_rgba(0,0,0,0.85)] transition-transform duration-700 ease-out group-hover:scale-[1.04] sm:h-[200px] sm:max-w-[220px] sm:rounded-2xl"
+                    className="mx-auto block h-[120px] w-auto max-w-[140px] rounded-xl object-contain shadow-[0_16px_36px_-16px_rgba(6,27,51,0.85)] transition-transform duration-700 ease-out group-hover:scale-[1.04] sm:h-[130px] sm:max-w-[155px]"
                   />
-                  <span className="absolute left-5 top-5 rounded-full bg-[var(--community-blue)] px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-white sm:text-[10px]">
+                  <span className="absolute left-4 top-4 rounded-full bg-[var(--brand-primary)] px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--brand-white)] sm:text-[10px]">
                     {card.badge}
                   </span>
                 </div>
 
                 {/* Bottom: Episode copy & CTA pill */}
-                <div className="relative z-10 flex flex-1 flex-col justify-between gap-5 p-6 sm:p-8">
-                  <div className="flex flex-col gap-3">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#9DBFFF] sm:text-[11px]">
-                      {card.label}
-                    </span>
+                <div className="relative z-10 flex flex-1 flex-col gap-3.5 p-6 pt-5 sm:p-7 sm:pt-5">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--brand-tint-strong)] sm:text-[11px]">
+                    {card.label}
+                  </span>
 
-                    <div>
-                      <h3 className="font-sans text-[clamp(20px,2vw,26px)] font-extrabold uppercase leading-[1.15] tracking-tight text-white">
-                        {card.titleLead}{' '}
-                        <span className="text-[#9DBFFF]">{card.titleAccent}</span>
-                      </h3>
-                      <p className="mt-1 font-mono text-xs font-semibold uppercase tracking-[0.12em] text-white/55">
-                        {card.subtitle}
-                      </p>
-                    </div>
-
-                    <p className="font-mono text-xs leading-relaxed text-[#C9D6F5] sm:text-sm">
-                      {card.description}
+                  <div>
+                    <h3 className="font-sans text-base font-extrabold uppercase leading-snug tracking-tight text-[var(--brand-white)] sm:text-[18px]">
+                      {card.titleLead}{' '}
+                      <span className="text-[var(--brand-tint-strong)]">{card.titleAccent}</span>
+                    </h3>
+                    <p className="mt-1 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75">
+                      {card.subtitle}
                     </p>
                   </div>
 
-                  <div className="pt-2">
+                  <p className="line-clamp-3 font-mono text-xs leading-relaxed text-[var(--brand-tint)] sm:text-[13px]">
+                    {card.description}
+                  </p>
+
+                  <div className="mt-auto pt-1">
                     <a
                       href={card.ctaUrl}
                       target="_blank"

@@ -89,7 +89,6 @@ export default function CommunityEventsSection() {
       <Container>
         <div className="w-full">
           <CommunitySectionHeader
-            step="02 — Events"
             titleLead="Join us"
             titleAccent="in the Zone"
           />

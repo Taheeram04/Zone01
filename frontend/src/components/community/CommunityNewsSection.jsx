@@ -128,7 +128,6 @@ export default function CommunityNewsSection() {
         <Container>
           <div className="w-full">
             <CommunitySectionHeader
-              step="01 — News"
               titleLead="Latest from"
               titleAccent="the Zone"
             />
@@ -137,10 +136,10 @@ export default function CommunityNewsSection() {
               {/* Featured Story (Left Column - Highlight Card) */}
               <Link
                 to="/community/news"
-                className="community-lift community-rise flex min-w-0 flex-col gap-5 sm:gap-6 w-full lg:w-[480px] xl:w-[520px] shrink-0"
+                className="community-lift community-rise flex min-w-0 flex-col gap-5 sm:gap-6 w-full lg:w-[520px] xl:w-[600px] 2xl:w-[640px] shrink-0"
                 style={{ animationDelay: '0.15s' }}
               >
-                <div className="community-thumb relative aspect-[5/4] max-h-[420px] w-full overflow-hidden rounded-2xl sm:rounded-[28px]">
+                <div className="community-thumb relative aspect-[5/4] max-h-[480px] w-full overflow-hidden rounded-2xl sm:rounded-[28px]">
                   <CommunityImagePlaceholder
                     src={featured.image}
                     alt={featured.title}
@@ -176,7 +175,7 @@ export default function CommunityNewsSection() {
                     {featured.category} &nbsp;/&nbsp; {featured.date}
                   </span>
 
-                  <h3 className="community-ttl font-sans text-[clamp(20px,2.2vw,28px)] font-extrabold uppercase leading-snug tracking-tight text-black">
+                  <h3 className="community-ttl font-sans text-[clamp(22px,2.3vw,30px)] font-extrabold uppercase leading-snug tracking-tight text-black">
                     {featured.title}
                   </h3>
 

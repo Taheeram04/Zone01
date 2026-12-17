@@ -112,7 +112,6 @@ export default function CommunityBlogsSection() {
       <Container className="relative z-10">
         <div className="w-full">
           <CommunitySectionHeader
-            step="03 — Blogs"
             titleLead="Stories from"
             titleAccent="the builders"
             dark
