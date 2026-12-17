@@ -4,6 +4,7 @@ import { FaWhatsapp } from 'react-icons/fa6';
 import Navbar from './navbar.jsx';
 import Footer from './footer.jsx';
 import ScrollToTop from './scroll-to-top.jsx';
+import SeasonalTheme from './seasonal-theme.jsx';
 
 export const Container = ({ children, className = "" }) => {
   return (
@@ -17,6 +18,7 @@ const Layout = ({ children }) => {
   return (
     <main className="w-full min-h-screen overflow-x-clip">
       <Navbar />
+      <SeasonalTheme />
       {children}
       <Footer />
 

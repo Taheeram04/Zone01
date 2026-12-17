@@ -1,0 +1,548 @@
+/* Seasonal theme overlay inspired by festive site-wide decorations.
+   Christmas (December) and New Year (January) switch automatically. */
+
+.seasonal-theme {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Ambient particles */
+.seasonal-particles {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.seasonal-snow {
+  position: absolute;
+  top: -10vh;
+  border-radius: 50%;
+  box-shadow: 0 0 5px rgba(255, 255, 255, 0.55);
+  opacity: 0;
+  animation-name: seasonal-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.seasonal-confetti {
+  position: absolute;
+  top: -10vh;
+  border-radius: 2px;
+  opacity: 0;
+  animation-name: seasonal-confetti-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+/* Soft frost/light glow */
+.seasonal-frost {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 55% at 0% 0%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%),
+    radial-gradient(120% 55% at 100% 0%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%);
+  mix-blend-mode: screen;
+}
+
+.seasonal-theme--new-year .seasonal-frost {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(254, 240, 138, 0.24), rgba(254, 240, 138, 0) 48%),
+    radial-gradient(120% 60% at 100% 0%, rgba(96, 165, 250, 0.22), rgba(96, 165, 250, 0) 48%),
+    radial-gradient(100% 55% at 50% 100%, rgba(244, 114, 182, 0.14), rgba(244, 114, 182, 0) 65%);
+}
+
+/* Corner decorations */
+.seasonal-deco {
+  position: fixed;
+  z-index: 3;
+  line-height: 1;
+  user-select: none;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.22));
+  animation: seasonal-sway 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.seasonal-deco svg,
+.seasonal-runner__inner svg,
+.seasonal-lottie {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.seasonal-deco--right {
+  top: 5rem;
+  right: 1rem;
+  width: 13rem;
+  height: 13rem;
+}
+
+.seasonal-deco--left {
+  top: 5rem;
+  left: 1rem;
+  width: 11rem;
+  height: 11rem;
+  animation-delay: -3s;
+}
+
+.seasonal-deco--top {
+  animation-name: seasonal-bob;
+  filter: none;
+}
+
+/* Runner moving across the top */
+.seasonal-runner {
+  position: fixed;
+  top: 0.25rem;
+  left: 0;
+  z-index: 4;
+  width: 7rem;
+  height: 5rem;
+  pointer-events: none;
+  will-change: transform;
+  animation: seasonal-run 13s linear infinite;
+}
+
+.seasonal-runner__inner {
+  width: 100%;
+  height: 100%;
+}
+
+.seasonal-runner__inner svg {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.22));
+}
+
+.seasonal-theme--new-year .seasonal-runner {
+  animation-duration: 11s;
+}
+
+@keyframes seasonal-snow-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--particle-opacity, 0.7);
+  }
+  25% {
+    transform: translate3d(calc(var(--drift, 0px) * 0.7), 25vh, 0);
+  }
+  50% {
+    transform: translate3d(calc(var(--drift, 0px) * -0.4), 50vh, 0);
+  }
+  75% {
+    transform: translate3d(calc(var(--drift, 0px) * 0.6), 75vh, 0);
+  }
+  90% {
+    opacity: var(--particle-opacity, 0.7);
+  }
+  100% {
+    transform: translate3d(0, 112vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes seasonal-confetti-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--particle-opacity, 0.7);
+  }
+  90% {
+    opacity: var(--particle-opacity, 0.7);
+  }
+  100% {
+    transform: translate3d(var(--drift, 0px), 112vh, 0) rotate(720deg);
+    opacity: 0;
+  }
+}
+
+@keyframes seasonal-sway {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(3deg);
+  }
+}
+
+@keyframes seasonal-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(7px);
+  }
+}
+
+@keyframes seasonal-run {
+  0% {
+    transform: translateX(120vw);
+  }
+  100% {
+    transform: translateX(-20vw);
+  }
+}
+
+/* ---- New Year celebratory extras ---- */
+.new-year-balloons {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.new-year-balloon {
+  position: absolute;
+  bottom: -22vh;
+  border-radius: 50% 50% 48% 48%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 26%),
+    radial-gradient(circle at 50% 45%, var(--balloon-colour, #facc15) 0%, var(--balloon-colour, #facc15) 58%, rgba(0, 0, 0, 0.18) 100%);
+  box-shadow: inset -6px -10px 14px rgba(0, 0, 0, 0.12), 0 8px 18px rgba(4, 26, 54, 0.12);
+  opacity: 0;
+  animation-name: ny-balloon-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.new-year-balloon::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 99%;
+  width: 1px;
+  height: 72px;
+  background: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0));
+}
+
+.new-year-balloon::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 8px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  transform: translateX(-50%);
+}
+
+@keyframes ny-balloon-rise {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(var(--balloon-drift, 0px), -68vh, 0) rotate(5deg);
+  }
+  90% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(calc(var(--balloon-drift, 0px) * -0.5), -142vh, 0) rotate(-3deg);
+    opacity: 0;
+  }
+}
+
+.ny-badge-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ny-badge-pulse 2.8s ease-in-out infinite;
+}
+
+.ny-badge-sparkles {
+  animation: ny-twinkle 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ny-firework {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ny-firework-burst 2.4s ease-out infinite;
+}
+
+.ny-firework--2 {
+  animation-delay: -0.7s;
+}
+
+.ny-firework--3 {
+  animation-delay: -1.3s;
+}
+
+.ny-firework--4 {
+  animation-delay: -1.9s;
+}
+
+.ny-twinkle,
+.ny-runner-stars {
+  animation: ny-twinkle 1.8s ease-in-out infinite;
+}
+
+.ny-clock {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ny-clock-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes ny-badge-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(254, 240, 138, 0));
+  }
+  50% {
+    transform: scale(1.035);
+    filter: drop-shadow(0 0 12px rgba(254, 240, 138, 0.75));
+  }
+}
+
+@keyframes ny-firework-burst {
+  0% {
+    transform: scale(0.35) rotate(0deg);
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  65% {
+    transform: scale(1.12) rotate(12deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.42) rotate(20deg);
+    opacity: 0;
+  }
+}
+
+@keyframes ny-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes ny-clock-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+.new-year-crackers,
+.new-year-shouts {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ny-cracker {
+  position: absolute;
+  opacity: 0;
+  transform-origin: center;
+  animation: ny-cracker-burst 2.6s ease-out infinite;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 6px currentColor);
+}
+
+@keyframes ny-cracker-burst {
+  0% {
+    transform: scale(0.15) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.95;
+  }
+  45% {
+    transform: scale(1) rotate(18deg);
+    opacity: 0.75;
+  }
+  75% {
+    transform: scale(1.32) rotate(30deg);
+    opacity: 0.2;
+  }
+  100% {
+    transform: scale(1.55) rotate(36deg);
+    opacity: 0;
+  }
+}
+
+.ny-shout {
+  position: absolute;
+  display: inline-block;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: linear-gradient(135deg, rgba(253, 224, 71, 0.92), rgba(251, 146, 60, 0.92));
+  color: #061b33;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 0.8rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  box-shadow: 0 8px 24px rgba(4, 26, 54, 0.22), 0 0 18px rgba(254, 240, 138, 0.55);
+  animation: ny-shout-pop 6.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.ny-shout:nth-child(2) {
+  background: linear-gradient(135deg, rgba(147, 197, 253, 0.94), rgba(59, 130, 246, 0.94));
+  color: #ffffff;
+}
+
+.ny-shout:nth-child(3) {
+  background: linear-gradient(135deg, rgba(249, 168, 212, 0.94), rgba(236, 72, 153, 0.94));
+  color: #ffffff;
+}
+
+.ny-shout:nth-child(4) {
+  background: linear-gradient(135deg, rgba(110, 231, 183, 0.94), rgba(16, 185, 129, 0.94));
+  color: #032b22;
+}
+
+@keyframes ny-shout-pop {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.7) rotate(-4deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.08) rotate(2deg);
+  }
+  28% {
+    transform: translateY(-8px) scale(1) rotate(-1deg);
+  }
+  40%,
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.92) rotate(1deg);
+  }
+}
+
+.ny-title {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ny-title-pop 2.8s ease-in-out infinite;
+}
+
+.ny-title-sparks {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ny-twinkle 1.4s ease-in-out infinite;
+}
+
+@keyframes ny-title-pop {
+  0%,
+  100% {
+    transform: scale(1) rotate(-0.5deg);
+  }
+  50% {
+    transform: scale(1.045) rotate(0.5deg);
+  }
+}
+
+@media (max-width: 767px) {
+  .new-year-balloon:nth-child(n + 6),
+  .ny-cracker:nth-child(n + 5),
+  .ny-shout:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .seasonal-particle--sm-hide {
+    display: none;
+  }
+}
+
+@media (max-width: 1280px) {
+  .seasonal-particle--md-hide {
+    display: none;
+  }
+
+  .seasonal-deco {
+    top: 5rem;
+    width: 6rem;
+    height: 6rem;
+  }
+
+  .seasonal-deco--left {
+    left: 0.5rem;
+    right: auto;
+  }
+
+  .seasonal-deco--right {
+    right: 0.5rem;
+    left: auto;
+  }
+
+  .seasonal-runner {
+    top: 0.4rem;
+    width: 3.75rem;
+    height: 2.75rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .seasonal-deco {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-snow,
+  .seasonal-confetti,
+  .new-year-balloons,
+  .new-year-crackers,
+  .new-year-shouts {
+    display: none;
+  }
+
+  .seasonal-deco,
+  .seasonal-runner,
+  .ny-badge-glow,
+  .ny-badge-sparkles,
+  .ny-firework,
+  .ny-twinkle,
+  .ny-runner-stars,
+  .ny-clock,
+  .ny-title,
+  .ny-title-sparks {
+    animation: none;
+  }
+
+  .seasonal-runner {
+    display: none;
+  }
+}
