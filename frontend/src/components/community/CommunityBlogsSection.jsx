@@ -24,6 +24,7 @@ export default function CommunityBlogsSection() {
   const [blogs, setBlogs] = useState(
     INITIAL_BLOGS_DATA.filter((b) => !b.featured).slice(0, 3),
   );
+  const [fromBackend, setFromBackend] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,6 +36,7 @@ export default function CommunityBlogsSection() {
 
         if (blogPosts.length > 0 && !controller.signal.aborted) {
           setBlogs(mapBlogPosts(blogPosts, INITIAL_BLOGS_DATA).slice(0, 3));
+          setFromBackend(true);
         }
       } catch {
         // Fall back to initial blogs
@@ -47,9 +49,11 @@ export default function CommunityBlogsSection() {
   }, []);
 
   const displayCards = blogs.slice(0, 3);
-  while (displayCards.length < 3) {
-    const nextItem = INITIAL_BLOGS_DATA[displayCards.length + 1] || INITIAL_BLOGS_DATA[1];
-    displayCards.push(nextItem);
+  if (!fromBackend) {
+    while (displayCards.length < 3) {
+      const nextItem = INITIAL_BLOGS_DATA[displayCards.length + 1] || INITIAL_BLOGS_DATA[1];
+      displayCards.push(nextItem);
+    }
   }
 
   return (
@@ -89,8 +93,7 @@ export default function CommunityBlogsSection() {
       <Container className="relative z-10">
         <div className="w-full">
           <CommunitySectionHeader
-            titleLead="Stories from"
-            titleAccent="the builders"
+            titleLead="BLOGS AND STORIES"
             dark
           />
 
