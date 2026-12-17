@@ -124,7 +124,7 @@ const Footer = () => {
             initial={prefersReduced ? false : { opacity: 0, y: 16 }}
             animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
             transition={{ duration: 0.7, ease: EASE, delay: 0.1 }}
-            className="flex items-center gap-3 sm:gap-4 shrink-0"
+            className="flex items-center gap-4 sm:gap-6 shrink-0"
           >
             {SOCIAL_ACCOUNTS.map(({ key, Icon, href, label, iconSize }) => (
               <a
