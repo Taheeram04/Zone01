@@ -34,10 +34,14 @@ export default function CommunitySectionHeader({
           }`}
         >
           {titleLead}
-          <br />
-          <span className={dark ? 'text-[#DCE7FF]' : 'text-[var(--community-blue)]'}>
-            {titleAccent}
-          </span>
+          {titleAccent && (
+            <>
+              <br />
+              <span className={dark ? 'text-[#DCE7FF]' : 'text-[var(--community-blue)]'}>
+                {titleAccent}
+              </span>
+            </>
+          )}
         </h2>
       </div>
 
