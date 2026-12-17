@@ -537,6 +537,9 @@ class ImpactReportTests(TestCase):
 
 
 class CommunityPostModelTests(TestCase):
+    def setUp(self):
+        CommunityPost.objects.filter(slug="valencia-digital-summit-2026").delete()
+
     def test_str_includes_kind_and_title(self):
         post = CommunityPost.objects.create(
             kind=CommunityPost.Kind.PODCAST,
